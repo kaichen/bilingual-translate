@@ -49,6 +49,8 @@ const TRANSLATION_UI_SELECTOR = [
     '.bilingual-translate-bilingual-content',
     '.bilingual-translate-bilingual-text',
     '.bilingual-translate-loading',
+    '.bilingual-input-tooltip',
+    '.bilingual-translate-toast',
     '.bilingual-translate-retry-wrapper',
     '.bilingual-translate-failure',
 ].join(', ');
@@ -731,23 +733,9 @@ function findTranslatableParent(node: any): any {
 }
 
 // 处理首行文本
-function handleFirstLineText(node: any): boolean {
-    // 1. 遍历子节点，找到首个文本节点
-    // 2. 若存在可翻译文本，则通过 browser.runtime.sendMessage 进行翻译
-    // 3. 翻译成功后，替换该文本；出现错误时，打印错误日志
-    let child = node.firstChild;
-    while (child) {
-        if (child.nodeType === Node.TEXT_NODE && child.textContent.trim()) {
-            browser.runtime.sendMessage({
-                context: document.title,
-                origin: child.textContent
-            })
-                .then((text: string) => child.textContent = text)
-                .catch((error: any) => console.error('翻译失败:', error));
-            return false;
-        }
-        child = child.nextSibling;
-    }
+function handleFirstLineText(node: HTMLElement): boolean {
+    const text = Array.from(node.childNodes).find(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
+    if (text instanceof Text) handleBtnTranslation(text);
     return false;
 }
 

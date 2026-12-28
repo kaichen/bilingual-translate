@@ -3,12 +3,11 @@
  * 整合翻译队列管理，作为翻译函数和后台翻译服务之间的中间层
  */
 
-import { enqueueTranslation, clearTranslationQueue, configureQueue } from './translateQueue';
+import { enqueueTranslation, configureQueue } from './translateQueue';
 import browser from 'webextension-polyfill';
 import { config } from '../config/config';
 import { cache } from './cache';
 import { shouldSkipTranslation } from '../utils/common';
-import { storage } from '@wxt-dev/storage';
 import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
@@ -22,7 +21,7 @@ const isDev = process.env.NODE_ENV === 'development';
 // 原生翻译逐段串行；大模型放行一批，由后台合并成一次推理。
 configureQueue(() => !servicesType.isNativeAI(config.service) ? config.maxConcurrentTranslations
   : chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1);
-const activeChromeRequests = new Set<string>();
+let pageRequests = new AbortController();
 
 // 后台空闲被回收后，本地大模型要重新加载；等待较久时提示一次，避免用户以为卡死。
 const SLOW_MODEL_HINT_DELAY = 3000;
@@ -77,11 +76,8 @@ export async function translateText(origin: string, context: string = document.t
     }
   }
 
-  // 增加翻译计数
-  config.count++;
-  // 保存配置以确保计数持久化
-  storage.setItem('local:config', JSON.stringify(config));
-
+  const signal = options.signal ?? pageRequests.signal;
+  const target = config.to;
   const nativeSettings = servicesType.isNativeAI(service) ? {
     engine: chromeEngineOf(service), sources: [...config.sourceLanguages], to: config.to,
   } : undefined;
@@ -90,12 +86,16 @@ export async function translateText(origin: string, context: string = document.t
   return enqueueTranslation(async () => {
     // 创建翻译任务
     const translationTask = async (retryCount: number = 0): Promise<string> => {
+      if (signal.aborted) throw new TranslationCancelledError();
       try {
         // 原生推理的计时与中止由后台负责，等待跨页面队列时不消耗推理时限。
         let result: string;
         if (nativeSettings) {
           const requestId = crypto.randomUUID();
-          activeChromeRequests.add(requestId);
+          const cancel = () => {
+            void browser.runtime.sendMessage({ type: 'cancelChromeTranslation', requestId }).catch(() => {});
+          };
+          signal.addEventListener('abort', cancel, { once: true });
           const slowHint = nativeSettings.engine === 'prompt' ? setTimeout(showSlowModelHint, SLOW_MODEL_HINT_DELAY) : undefined;
           try {
             const response = await browser.runtime.sendMessage({ context, origin, requestId, timeout, chromeAI: nativeSettings } satisfies TranslateRequest) as ChromeTranslationResponse;
@@ -106,7 +106,7 @@ export async function translateText(origin: string, context: string = document.t
             result = response.result;
           } finally {
             clearTimeout(slowHint);
-            activeChromeRequests.delete(requestId);
+            signal.removeEventListener('abort', cancel);
           }
         } else {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -120,19 +120,21 @@ export async function translateText(origin: string, context: string = document.t
           } finally { clearTimeout(timer); }
         }
 
+        if (signal.aborted) throw new TranslationCancelledError();
         // 如果翻译结果为空或与原文完全相同，直接返回原文
         if (!result || result === origin) {
           return origin;
         }
 
         // 缓存翻译结果
-        if (useCache && (!nativeSettings || (servicesType.isNativeAI(currentService())
+        if (useCache && target === config.to && currentService() === service && (!nativeSettings || (servicesType.isNativeAI(currentService())
           && chromeEngineOf(currentService()) === nativeSettings.engine && config.sourceLanguages.join() === nativeSettings.sources.join() && config.to === nativeSettings.to))) {
           cache.localSet(origin, result, service);
         }
 
         return result;
       } catch (error) {
+        if (signal.aborted) throw new TranslationCancelledError();
         // 处理错误，根据重试策略决定是否重试
         if (!nativeSettings && retryCount < maxRetries) {
           if (isDev) {
@@ -151,26 +153,23 @@ export async function translateText(origin: string, context: string = document.t
 
     // 开始执行翻译任务
     return translationTask();
-  });
+  }, signal);
 }
 
 /**
  * 当用户离开页面或主动取消翻译时，清空翻译队列
  */
 export function cancelAllTranslations() {
-  if (isDev) {
-    console.log('[翻译API] 取消所有等待中的翻译任务');
-  }
-  clearTranslationQueue();
-  for (const requestId of activeChromeRequests) {
-    void browser.runtime.sendMessage({ type: 'cancelChromeTranslation', requestId }).catch(() => {});
-  }
+  pageRequests.abort();
+  pageRequests = new AbortController();
 }
 
 /**
  * 翻译参数接口
  */
 export interface TranslateOptions {
+  /** 字幕跟随播放器独立取消。 */
+  signal?: AbortSignal;
   /** 最大重试次数 */
   maxRetries?: number;
   /** 重试间隔(毫秒) */

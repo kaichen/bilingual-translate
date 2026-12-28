@@ -1,7 +1,8 @@
+import type { PageState } from "@/entrypoints/utils/messages";
 import { config } from "@/entrypoints/config/config";
 import { getMainDomain } from "@/entrypoints/main/site-rules";
 import { cancelDub, syncDub } from "@/entrypoints/main/youtube-dub";
-import { cancelAllTranslations, translateText } from "@/entrypoints/translate/translateApi";
+import { translateText } from "@/entrypoints/translate/translateApi";
 import { subtitleServiceOf } from "@/entrypoints/providers/registry";
 
 const MESSAGE_SOURCE = 'fl-yt-timedtext';
@@ -301,6 +302,55 @@ function addDedupedCue(cueList: YouTubeCue[], cue: YouTubeCue): void {
     cueList.push(cue);
 }
 
+let subtitleRequests = new AbortController();
+
+function supportsSubtitles() {
+    return getMainDomain(location.href) === 'youtube.com' || !!document.querySelector(SUBSTACK_CAPTION_SELECTOR)
+        || (getMainDomain(location.href) === 'substack.com' && !!document.querySelector('video'));
+}
+
+// 向弹窗传递状态，不传原文或字幕内容。
+const failedSubtitles = new Set<string>();
+
+export function subtitleState(): PageState['subtitles'] {
+    if (!supportsSubtitles()) return null;
+    if (!config.youtubeSubtitle) return 'off';
+    if (mounted && !ccActive) return 'cc';
+    if (!overlayEl?.isConnected || overlayEl.style.display === 'none') return 'waiting';
+    const text = overlayEl.querySelector('.fl-youtube-subtitle-origin')?.textContent;
+    if (text && failedSubtitles.has(text)) return 'failed';
+    const line = overlayEl.querySelector<HTMLElement>('.fl-youtube-subtitle-translation');
+    if (!line || line.style.display === 'none') return 'original';
+    return line.textContent === '...' ? 'translating' : 'translated';
+}
+
+// 暂停时不会收到 timeupdate，设置变化也要立即恢复 CC 和原声。
+export function syncSubtitleSettings(reset = false) {
+    if (reset || !config.youtubeSubtitle) {
+        subtitleRequests.abort();
+        subtitleRequests = new AbortController();
+        cancelDub();
+    }
+    if (reset) {
+        translationSessionId++;
+        cues.forEach(cue => { cue.translation = undefined; cue.translating = false; });
+        substackTranslationSessionId++;
+        substackTranslations.clear();
+        failedSubtitles.clear();
+        substackTranslating.clear();
+    }
+    if (config.youtubeSubtitle) {
+        mountYouTubeSubtitleTranslation();
+        mountSubstackSubtitleTranslation();
+    }
+    if (mounted) {
+        syncCcState();
+        translateLookahead();
+        renderSubtitle();
+    }
+    if (substackMounted) syncSubstackSubtitleRuntime();
+}
+
 export function mountYouTubeSubtitleTranslation() {
     if (mounted) return;
     if (getMainDomain(location.href) !== 'youtube.com') return;
@@ -387,6 +437,7 @@ function resetVideoState() {
     cancelVideoTranslations();
     cancelDub();
     cues = [];
+    failedSubtitles.clear();
     trackLanguage = undefined;
     ccActive = false;
     ccObserver?.disconnect();
@@ -400,7 +451,8 @@ function resetVideoState() {
 
 function cancelVideoTranslations() {
     translationSessionId += 1;
-    cancelAllTranslations();
+    subtitleRequests.abort();
+    subtitleRequests = new AbortController();
     cues.forEach(cue => {
         cue.translating = false;
     });
@@ -419,7 +471,6 @@ function syncCcState() {
         return;
     }
 
-    ensureOverlay();
     translateLookahead();
     renderSubtitle();
 }
@@ -500,7 +551,7 @@ function renderSubstackSubtitle() {
         : undefined;
     const text = activeCue?.text ?? activeSubstackCaptionText(substackCaptionEl);
     if (!text) {
-        hideOverlay();
+        hideOverlay(true);
         return;
     }
 
@@ -666,11 +717,13 @@ async function translateSubstackText(text: string) {
     try {
         // 拿不到字幕语言；用户已显式开启字幕翻译，短字幕行按页面语言判断反而不准，直接翻译。
         // 字幕只用机器翻译，见 subtitleServiceOf。
-        const translation = await translateText(text, document.title, { useCache: true, skipLanguageCheck: true, service: subtitleServiceOf(config.service) });
+        const translation = await translateText(text, document.title, { skipLanguageCheck: true, service: subtitleServiceOf(config.service), signal: subtitleRequests.signal });
         if (sessionId !== substackTranslationSessionId) return;
+        failedSubtitles.delete(text);
         substackTranslations.set(text, subtitleTranslationOf(text, translation));
     } catch {
         if (sessionId !== substackTranslationSessionId) return;
+        failedSubtitles.add(text);
         substackTranslations.set(text, null);
     } finally {
         substackTranslating.delete(text);
@@ -730,12 +783,14 @@ async function translateCue(cue: YouTubeCueState) {
         // 字幕行几乎都很短，按页面（YouTube 界面）语言判断不准：改按字幕轨语言判断，拿不到就直接翻译。
         // 字幕只用机器翻译，见 subtitleServiceOf。
         const translation = shouldTranslateSubtitle(trackLanguage, config.to, config.sourceLanguages)
-            ? subtitleTranslationOf(cue.text, await translateText(cue.text, document.title, { useCache: true, skipLanguageCheck: true, service: subtitleServiceOf(config.service) }))
+            ? subtitleTranslationOf(cue.text, await translateText(cue.text, document.title, { skipLanguageCheck: true, service: subtitleServiceOf(config.service), signal: subtitleRequests.signal }))
             : null;
         if (sessionId !== translationSessionId || !cues.includes(cue)) return;
+        failedSubtitles.delete(cue.text);
         cue.translation = translation;
     } catch {
         if (sessionId !== translationSessionId || !cues.includes(cue)) return;
+        failedSubtitles.add(cue.text);
         cue.translation = null;
     } finally {
         if (sessionId === translationSessionId && cues.includes(cue)) {
@@ -767,7 +822,7 @@ function renderSubtitle() {
 
     const activeCue = findActiveYouTubeCue(cues, video.currentTime * 1000) as YouTubeCueState | undefined;
     if (!activeCue) {
-        hideOverlay();
+        hideOverlay(true);
         return;
     }
 

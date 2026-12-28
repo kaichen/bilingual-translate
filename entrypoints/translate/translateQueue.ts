@@ -32,34 +32,48 @@ function getMaxConcurrentTranslations(): number {
  * @param translationTask 翻译任务函数, 需要返回Promise
  * @returns 返回一个Promise，当任务执行完成时resolve
  */
-export function enqueueTranslation<T>(translationTask: () => Promise<T>): Promise<T> {
+export function enqueueTranslation<T>(translationTask: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    // 创建任务包装器，在任务完成后处理队列状态
-    const taskWrapper = async () => {
-      
+    if (signal?.aborted) return reject(new TranslationCancelledError());
+
+    // 页面和字幕共用并发额度，取消各自任务时只释放所占的名额。
+    let running = false;
+    let settled = false;
+    function finish() {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener('abort', cancel);
+      if (running) {
+        activeTranslations--;
+        if (signal?.aborted) queueMicrotask(processQueue);
+        else processQueue();
+      } else {
+        const index = pendingTranslations.findIndex(item => item.cancel === cancel);
+        if (index >= 0) pendingTranslations.splice(index, 1);
+      }
+    }
+    function cancel() {
+      reject(new TranslationCancelledError());
+      finish();
+    }
+    async function run() {
+      running = true;
       try {
-        // 执行实际的翻译任务
-        const result = await translationTask();
-        resolve(result);
-        return result;
+        if (signal?.aborted) throw new TranslationCancelledError();
+        resolve(await translationTask());
       } catch (error) {
-        // reject 已通知外层 Promise；不再 rethrow —— 直接调用路径 taskWrapper() 未 catch，throw 会产生未处理的 rejection
         reject(error);
       } finally {
-        // 无论成功失败，都需要减少活跃任务计数并处理队列
-        activeTranslations--;
-        processQueue();
-        
+        finish();
       }
-    };
+    }
 
-    // 将任务添加到队列
+    signal?.addEventListener('abort', cancel, { once: true });
     if (activeTranslations < getMaxConcurrentTranslations()) {
-      // 直接执行任务
       activeTranslations++;
-      taskWrapper();
+      void run();
     } else {
-      pendingTranslations.push({ run: taskWrapper, cancel: () => reject(new TranslationCancelledError()) });
+      pendingTranslations.push({ run, cancel });
     }
   });
 }

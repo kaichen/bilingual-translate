@@ -1,6 +1,5 @@
 import { checkConfig } from "../config/check";
-import { searchClassName, skipNode } from "./skip";
-import { cache } from "../translate/cache";
+import { skipNode } from "./skip";
 import { options } from "../config/option";
 import { chromeEngineOf, servicesType } from "@/entrypoints/providers/registry";
 import { insertFailedTip, insertLoadingSpinner } from "../ui/icon";
@@ -8,7 +7,6 @@ import { styles } from "@/entrypoints/utils/constant";
 import {
     beautyHTML,
     collectTranslationTargets,
-    getTranslationTargetText,
     getTranslationTargetSourceKey,
     getTranslationTargetSourceText,
     grabTranslationTarget,
@@ -26,7 +24,10 @@ import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
 
 let hoverTimer: any; // 鼠标悬停计时器
-let htmlSet = new Set(); // 防抖
+let generation = 0; // 还原后忽略上一轮的异步结果
+let startedAt = -Infinity;
+let originalNodes = new WeakMap<Element, Node[]>();
+const textChanges = new Map<Text, { origin: string; translation: string }>();
 export let originalContents = new Map(); // 保存原始内容
 let isAutoTranslating = false; // 控制是否继续翻译新内容
 let observer: IntersectionObserver | null = null; // 保存观察器实例
@@ -65,55 +66,66 @@ const X_SHOW_MORE_EXCLUDED_SELECTOR = [
 
 let nodeIdCounter = 0; // 节点ID计数器
 
-// 恢复原文内容。animated=true：译文先 0.5s 淡出再拆除（用户"移除翻译"）；false：即时拆除（模式切换重排复用，须同步）
-export function restoreOriginalContent(animated = false) {
-    // 立即停止翻译与观察器，避免淡出期间继续处理新节点
+function rememberOriginal(node: Element) {
+    const id = 'bt-node-' + nodeIdCounter++;
+    node.setAttribute(TRANSLATED_ATTR, 'true');
+    node.setAttribute(TRANSLATED_ID_ATTR, id);
+    node.setAttribute('data-bt-single', '');
+    originalContents.set(id, node.innerHTML);
+    // 保留原节点及其事件，不用序列化后的 HTML 重建可交互的链接。
+    originalNodes.set(node, Array.from(node.childNodes));
+}
+
+function restoreElement(node: Element) {
+    const id = node.getAttribute(TRANSLATED_ID_ATTR);
+    const nodes = originalNodes.get(node);
+    if (nodes) node.replaceChildren(...nodes);
+    else if (id && originalContents.has(id)) node.innerHTML = originalContents.get(id);
+    if (id) originalContents.delete(id);
+    originalNodes.delete(node);
+    node.removeAttribute(TRANSLATED_ATTR);
+    node.removeAttribute(TRANSLATED_ID_ATTR);
+    node.removeAttribute(SOURCE_KEY_ATTR);
+    node.removeAttribute('data-bt-single');
+    node.classList.remove('bilingual-translate-bilingual', 'bilingual-translate-failure');
+}
+
+// 同步拆除本轮标记。迟到的请求、悬停定时器和展开回调不能影响下一轮。
+export function restoreOriginalContent() {
+    generation++;
+    startedAt = -Infinity;
+    clearTimeout(hoverTimer);
     cancelAllTranslations();
     stopXContinuousTranslation();
-    if (observer) {
-        observer.disconnect();
-        observer = null;
-    }
-    if (mutationObserver) {
-        mutationObserver.disconnect();
-        mutationObserver = null;
-    }
+    observer?.disconnect();
+    mutationObserver?.disconnect();
+    observer = null;
+    mutationObserver = null;
     isAutoTranslating = false;
-    htmlSet.clear(); // 清空防抖集合
-    observedTargetMap = new Map<Element, TranslationTarget[]>();
+    observedTargetMap.clear();
     observedHosts = new WeakSet<Element>();
     processedTargetSourceKeys = new WeakMap<Node, string>();
     xShowMorePendingTargets = new WeakSet<Element>();
 
-    // 真正拆除 DOM：还原原文、移除译文/加载/重试元素、清状态
-    const teardownDom = () => {
-        document.querySelectorAll(`[${TRANSLATED_ATTR}="true"]`).forEach(node => {
-            const nodeId = node.getAttribute(TRANSLATED_ID_ATTR);
-            if (nodeId && originalContents.has(nodeId)) {
-                node.innerHTML = originalContents.get(nodeId);
-                node.removeAttribute(TRANSLATED_ATTR);
-                node.removeAttribute(TRANSLATED_ID_ATTR);
-                node.removeAttribute(SOURCE_KEY_ATTR);
-                node.classList.remove('bilingual-translate-bilingual');
-                node.classList.remove('bilingual-translate-fade-out');
-            }
-        });
-        document.querySelectorAll('.bilingual-translate-bilingual-content').forEach(el => el.remove());
-        document.querySelectorAll('.bilingual-translate-loading, .bilingual-translate-retry-wrapper').forEach(el => el.remove());
-        originalContents.clear();
-        nodeIdCounter = 0; // 重置节点ID计数器
-        document.querySelectorAll('style[data-bt-temp-style]').forEach(el => el.remove()); // 消除全局样式污染
-    };
-
-    if (animated) {
-        // 译文淡出：双语模式仅淡出追加的译文 span（原文保留）；单译文模式淡出整节点（拆除后还原原文）
-        document.querySelectorAll(
-            `.bilingual-translate-bilingual-content, [${TRANSLATED_ATTR}="true"]:not(.bilingual-translate-bilingual), .bilingual-translate-loading, .bilingual-translate-retry-wrapper`
-        ).forEach(el => el.classList.add('bilingual-translate-fade-out'));
-        setTimeout(teardownDom, 500);
-    } else {
-        teardownDom();
+    document.querySelectorAll('[data-bt-translated="true"], .bilingual-translate-bilingual, .bilingual-translate-failure').forEach(restoreElement);
+    document.querySelectorAll('.bilingual-translate-bilingual-content, .bilingual-translate-loading, .bilingual-translate-retry-wrapper, style[data-bt-temp-style]').forEach(el => el.remove());
+    for (const [node, change] of textChanges) {
+        if (node.data === change.translation) node.data = change.origin;
     }
+    textChanges.clear();
+    originalContents.clear();
+    originalNodes = new WeakMap();
+    nodeIdCounter = 0;
+}
+
+export function pageResults() {
+    return {
+        active: isAutoTranslating,
+        // 首轮 IntersectionObserver 在布局后才运行，避免瞬间闪出空状态。
+        busy: performance.now() - startedAt < 300 || !!document.querySelector('.bilingual-translate-loading'),
+        completed: document.querySelectorAll('.bilingual-translate-bilingual-content, [data-bt-single]').length + textChanges.size,
+        failed: document.querySelectorAll('.bilingual-translate-retry-wrapper').length,
+    };
 }
 
 // 当前页是否处于全文翻译态（常开/手动/全局自动统一信号），供 popup 按钮同步
@@ -126,28 +138,15 @@ export function autoTranslateEnglishPage() {
     // 如果已经在翻译中，则返回
     if (isAutoTranslating) return;
     
-    // 获取当前页面的语言（暂时注释，存在识别问题）
-    // const text = document.documentElement.innerText || '';
-    // const cleanText = text.replace(/[\s\u3000]+/g, ' ').trim().slice(0, 500);
-    // const language = detectlang(cleanText);
-    // console.log('当前页面语言：', language);
-    // const to = config.to;
-    // if (to.includes(language)) {
-    //     console.log('目标语言与当前页面语言相同，不进行翻译');
-    //     return;
-    // }
-    // console.log('当前页面非目标语言，开始翻译');
-
     const isX = isXDomain();
-    const targets = isX ? collectXTranslationTargets() : collectTranslationTargets(document.body);
-    if (!targets.length && !isX) return;
-
+    const session = generation;
+    startedAt = performance.now();
     isAutoTranslating = true;
 
     // 创建观察器
     observer = new IntersectionObserver((entries, observer) => {
         entries.forEach(entry => {
-            if (entry.isIntersecting && isAutoTranslating) {
+            if (entry.isIntersecting && isAutoTranslating && session === generation) {
                 const host = entry.target as Element;
                 const targets = observedTargetMap.get(host) || [];
                 targets.forEach(target => void processTranslationTarget(target));
@@ -173,7 +172,7 @@ export function autoTranslateEnglishPage() {
 
     // 创建 MutationObserver 监听 DOM 变化
     mutationObserver = new MutationObserver((mutations) => {
-        if (!isAutoTranslating) return;
+        if (!isAutoTranslating || session !== generation) return;
 
         let shouldRescanX = false;
         mutations.forEach(mutation => {
@@ -235,31 +234,10 @@ function observeTranslationTargets(targets: TranslationTarget[]) {
 }
 
 async function processTranslationTarget(target: TranslationTarget) {
-    const preparedTarget = await prepareXTranslationTarget(target);
-    if (!preparedTarget || isTargetProcessed(preparedTarget)) return;
-
-    const sourceKey = getTranslationTargetSourceKey(preparedTarget);
-    markTargetProcessing(preparedTarget, sourceKey);
-
-    if (preparedTarget.kind === 'element') {
-        const node = preparedTarget.element;
-        const nodeId = `bt-node-${nodeIdCounter++}`;
-        node.setAttribute(TRANSLATED_ID_ATTR, nodeId);
-        node.setAttribute(SOURCE_KEY_ATTR, sourceKey);
-        originalContents.set(nodeId, node.innerHTML);
-        node.setAttribute(TRANSLATED_ATTR, 'true');
-
-        if (config.display === styles.bilingualTranslation) {
-            handleBilingualTranslation(node, false);
-        } else {
-            handleSingleTranslation(node, false);
-        }
-        return;
-    }
-
-    if (config.display === styles.bilingualTranslation) {
-        handleBilingualTargetTranslation(preparedTarget);
-    }
+    const session = generation;
+    const prepared = await prepareXTranslationTarget(target);
+    if (!prepared || session !== generation || !prepared.anchor.isConnected || isTargetProcessed(prepared)) return;
+    void translateTarget(prepared);
 }
 
 export async function prepareXTranslationTarget(target: TranslationTarget): Promise<TranslationTarget | false> {
@@ -482,18 +460,6 @@ function isXDomain(): boolean {
     return getMainDomain(location.href) === 'x.com';
 }
 
-function collectXTranslationTargets(): TranslationTarget[] {
-    const targets = new Map<Node, TranslationTarget>();
-
-    getXScanRoots().forEach(root => {
-        collectTranslationTargets(root).forEach(target => {
-            targets.set(getTargetKeyNode(target), target);
-        });
-    });
-
-    return Array.from(targets.values());
-}
-
 function scheduleXTranslationTargetScan(reason: string) {
     getXScanRoots().forEach(root => scheduleTranslationTargetScan(root, reason));
 }
@@ -569,234 +535,107 @@ function scheduleXTranslationScan(reason: string) {
 }
 
 // 处理鼠标悬停翻译的主函数
-export function handleTranslation(mouseX: number, mouseY: number, delayTime: number = 0) {
-    // 检查配置
-    if (!checkConfig()) return;
-
+export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0) {
+    const session = generation;
     clearTimeout(hoverTimer);
-    hoverTimer = setTimeout(() => {
-
-        const target = grabTranslationTarget(document.elementFromPoint(mouseX, mouseY));
-        if (!target) return;
-        const node = target.kind === 'element' ? target.element : target.host;
-
-        // 判断是否跳过节点
-        if (skipNode(node)) return;
-
-        // 防抖
-        const debounceKey = target.kind === 'element' ? target.element.outerHTML : getTranslationTargetText(target);
-        if (htmlSet.has(debounceKey)) return;
-        htmlSet.add(debounceKey);
-
-        // 根据翻译模式进行翻译
-        if (config.display === styles.bilingualTranslation) {
-            if (target.kind === 'element') {
-                handleBilingualTranslation(target.element, delayTime > 0);  // 根据 delayTime 可判断是否为滑动翻译
-            } else if (!isTargetProcessed(target)) {
-                markTargetProcessing(target, getTranslationTargetSourceKey(target));
-                handleBilingualTargetTranslation(target);
+    hoverTimer = setTimeout(async () => {
+        const point = document.elementFromPoint(mouseX, mouseY);
+        if (point?.closest('.bilingual-translate-retry-wrapper, .bilingual-input-tooltip, .bilingual-translate-toast')) return;
+        const previous = point?.closest('.bilingual-translate-bilingual, [data-bt-single]');
+        if (previous) {
+            if (!delayTime) {
+                previous.querySelectorAll('.bilingual-translate-bilingual-content').forEach(el => el.remove());
+                restoreElement(previous);
+                processedTargetSourceKeys.delete(previous);
             }
-        } else if (target.kind === 'element') {
-            handleSingleTranslation(node, delayTime > 0);
+            return;
         }
+        if (!await checkConfig() || session !== generation) return;
+        const target = grabTranslationTarget(point);
+        if (!target || skipNode(target.host)) return;
+        if (target.kind === 'node-group' && isTargetProcessed(target)) {
+            if (!delayTime) resetTranslatedTarget(target);
+            return;
+        }
+        void translateTarget(target);
     }, delayTime);
 }
 
-// 双语翻译
-export function handleBilingualTranslation(node: any, slide: boolean) {
-    let nodeOuterHTML = node.outerHTML;
-    // 如果已经翻译过，250ms 后删除翻译结果
-    let bilingualNode = searchClassName(node, 'bilingual-translate-bilingual');
-    if (bilingualNode) {
-        if (slide) {
-            htmlSet.delete(nodeOuterHTML);
-            return;
+// 点击、悬停、全文和重试共用一个提交点。只在请求仍属于该段原文时回填。
+async function translateTarget(target: TranslationTarget) {
+    const node = target.host as HTMLElement;
+    const single = config.display === styles.singleTranslation;
+    const key = getTranslationTargetSourceKey(target);
+    markTargetProcessing(target, key);
+    if ((single && target.kind !== 'element') || shouldSkipByLanguage(key)) return;
+
+    const session = generation;
+    const ai = servicesType.isAI(config.service) || (servicesType.isNativeAI(config.service) && chromeEngineOf(config.service) === 'prompt');
+    const origin = single ? (ai ? LLMStandardHTML(node) : node.innerHTML) : getTranslationTargetSourceText(target);
+    const anchor = target.kind === 'node-group' ? target.anchor : undefined;
+    const spinner = insertLoadingSpinner(node, anchor);
+    const current = () => session === generation && target.anchor.isConnected && spinner.isConnected
+        && getTranslationTargetSourceKey(target) === key;
+    try {
+        const result = await translateText(origin, document.title, { skipLanguageCheck: true });
+        if (!current() || isUntranslatedResult(origin, result)) return;
+        spinner.remove();
+        if (single) {
+            const text = beautyHTML(result);
+            if (isUntranslatedResult(origin, text)) return;
+            rememberOriginal(node);
+            const replace = getSiteRule()?.replace;
+            if (replace) {
+                const shell = node.cloneNode(false) as HTMLElement;
+                shell.innerHTML = text;
+                node.replaceChildren(...Array.from(node.childNodes, child => child.cloneNode(true)));
+                replace(node, shell.outerHTML);
+            } else node.innerHTML = text;
+            node.setAttribute(SOURCE_KEY_ATTR, getTranslationTargetSourceKey(target));
+        } else {
+            const content = createBilingualContentNode(result);
+            content.setAttribute(SOURCE_KEY_ATTR, key);
+            insertTranslationNodeForTarget(target, content);
+            if (target.kind === 'element') {
+                node.setAttribute(TRANSLATED_ATTR, 'true');
+                node.setAttribute(SOURCE_KEY_ATTR, key);
+            }
         }
-        let spinner = insertLoadingSpinner(bilingualNode as HTMLElement, true);
-        setTimeout(() => {
-            spinner.remove();
-            const content = searchClassName(bilingualNode as HTMLElement, 'bilingual-translate-bilingual-content');
-            if (content && content instanceof HTMLElement) content.remove();
-            (bilingualNode as HTMLElement).classList.remove('bilingual-translate-bilingual');
-            htmlSet.delete(nodeOuterHTML);
-        }, 250);
-        return;
+    } catch (error) {
+        if (!current() || error instanceof TranslationCancelledError) return;
+        insertFailedTip(node, String(error), async () => {
+            if (await checkConfig() && session === generation && target.anchor.isConnected) void translateTarget(target);
+        }, anchor);
+    } finally {
+        spinner.remove();
     }
-
-    // 检查是否有缓存
-    let cached = cache.localGet(node.textContent);
-    if (cached) {
-        let spinner = insertLoadingSpinner(node, true);
-        setTimeout(() => {
-            spinner.remove();
-            htmlSet.delete(nodeOuterHTML);
-            bilingualAppendChild(node, cached);
-        }, 250);
-        return;
-    }
-
-    // 翻译
-    bilingualTranslate(node, nodeOuterHTML);
 }
 
-// 单语翻译
-export function handleSingleTranslation(node: any, slide: boolean) {
-    let nodeOuterHTML = node.outerHTML;
-    let outerHTMLCache = cache.localGet(node.outerHTML);
-
-
-    if (outerHTMLCache) {
-        // handleTranslation 已处理防抖 故删除判断 原bug 在保存完成后 刷新页面 可以取得缓存 直接return并没有翻译
-        let spinner = insertLoadingSpinner(node, true);
-        setTimeout(() => {
-            spinner.remove();
-            htmlSet.delete(nodeOuterHTML);
-
-            // 兼容部分网站独特的 DOM 结构（译文回填逃生舱，原 replaceCompatFn）
-            let fn = getSiteRule()?.replace;
-            if (fn) fn(node, outerHTMLCache);
-            else node.outerHTML = outerHTMLCache;
-
-        }, 250);
+// 混排容器的首行只替换该文本节点，保留其他控件及页面自己的编辑。
+export const handleBtnTranslation = throttle(async (node: HTMLElement | Text) => {
+    if (node instanceof Text && textChanges.has(node)) {
+        const saved = textChanges.get(node)!;
+        if (node.data === saved.translation) node.data = saved.origin;
+        textChanges.delete(node);
         return;
     }
-
-    singleTranslate(node);
-}
-
-
-function bilingualTranslate(node: any, nodeOuterHTML: any) {
-    if (shouldSkipByLanguage(node.textContent)) {
-        revertElementToUntranslated(node);
-        return;
-    }
-
-    let origin = node.textContent;
-    let spinner = insertLoadingSpinner(node);
-    
-    // 使用队列管理的翻译API
-    translateText(origin, document.title, { skipLanguageCheck: true })
-        .then((text: string) => {
-            spinner.remove();
-            htmlSet.delete(nodeOuterHTML);
-            if (isUntranslatedResult(origin, text)) {
-                revertElementToUntranslated(node);
-                return;
-            }
-            bilingualAppendChild(node, text);
-        })
-        .catch((error: Error) => {
-            spinner.remove();
-            if (error instanceof TranslationCancelledError) return;
-            insertFailedTip(node, error.toString() || "翻译失败", spinner);
-        });
-}
-
-// 无需翻译：撤销本次流程给元素加的标记，页面保持原样（防重复处理的 processedTargetSourceKeys 保留）
-function revertElementToUntranslated(node: Element) {
-    const nodeId = node.getAttribute(TRANSLATED_ID_ATTR);
-    if (nodeId) originalContents.delete(nodeId);
-    resetTranslationTargetDom({ kind: 'element', host: node, nodes: [node], anchor: node, element: node });
-}
-
-function handleBilingualTargetTranslation(target: TranslationTarget) {
-    const origin = getTranslationTargetSourceText(target);
-    if (shouldSkipByLanguage(origin)) {
-        if (target.kind === 'element') revertElementToUntranslated(target.element);
-        return;
-    }
-
-    const cached = cache.localGet(origin);
-    if (cached) {
-        appendBilingualTranslationForTarget(target, cached);
-        return;
-    }
-
-    translateText(origin, document.title, { skipLanguageCheck: true })
-        .then((text: string) => {
-            if (isUntranslatedResult(origin, text)) {
-                if (target.kind === 'element') revertElementToUntranslated(target.element);
-                return;
-            }
-            appendBilingualTranslationForTarget(target, text);
-        })
-        .catch((error: Error) => {
-            if (!(error instanceof TranslationCancelledError)) console.error('翻译失败:', error);
-        });
-}
-
-
-export function singleTranslate(node: any) {
-    if (shouldSkipByLanguage(node.textContent)) {
-        revertElementToUntranslated(node);
-        return;
-    }
-
-    let origin = servicesType.isAI(config.service) || (servicesType.isNativeAI(config.service) && chromeEngineOf(config.service) === 'prompt')
-        ? LLMStandardHTML(node) : node.innerHTML;
-    let spinner = insertLoadingSpinner(node);
-    
-    // 使用队列管理的翻译API
-    translateText(origin, document.title, { skipLanguageCheck: true })
-        .then((text: string) => {
-            spinner.remove();
-            
-            text = beautyHTML(text);
-            
-            if (isUntranslatedResult(origin, text)) {
-                revertElementToUntranslated(node);
-                return;
-            }
-            
-            let oldOuterHtml = node.outerHTML;
-            node.innerHTML = text;
-            let newOuterHtml = node.outerHTML;
-            
-            // 缓存翻译结果
-            cache.localSetDual(oldOuterHtml, newOuterHtml);
-            cache.set(htmlSet, newOuterHtml, 250);
-            htmlSet.delete(oldOuterHtml);
-        })
-        .catch((error: Error) => {
-            spinner.remove();
-            if (error instanceof TranslationCancelledError) return;
-            insertFailedTip(node, error.toString() || "翻译失败", spinner);
-        });
-}
-
-export const handleBtnTranslation = throttle((node: any) => {
-    let origin = node.innerText;
-    let rs = cache.localGet(origin);
-    if (rs) {
-        node.innerText = rs;
-        return;
-    }
-
-    config.count++ && storage.setItem('local:config', JSON.stringify(config));
-
-    browser.runtime.sendMessage({ context: document.title, origin: origin })
-        .then((text: string) => {
-            cache.localSetDual(origin, text);
+    const origin = node instanceof Text ? node.data : node.innerText;
+    const session = generation;
+    try {
+        const text = await translateText(origin);
+        if (session !== generation || !node.isConnected || isUntranslatedResult(origin, text)) return;
+        if (node instanceof Text) {
+            if (node.data !== origin) return;
+            textChanges.set(node, { origin, translation: text });
+            node.data = text;
+        } else if (node.innerText === origin) {
+            rememberOriginal(node);
             node.innerText = text;
-        }).catch((error: any) => console.error('调用失败:', error))
-}, 250)
-
-
-function bilingualAppendChild(node: any, text: string) {
-    appendBilingualTranslationForTarget({
-        kind: 'element',
-        host: node,
-        nodes: [node],
-        anchor: node,
-        element: node
-    }, text);
-}
-
-function appendBilingualTranslationForTarget(target: TranslationTarget, text: string) {
-    const newNode = createBilingualContentNode(text);
-    newNode.setAttribute(SOURCE_KEY_ATTR, getTranslationTargetSourceKey(target));
-    insertTranslationNodeForTarget(target, newNode);
-}
+        }
+    } catch (error) {
+        if (!(error instanceof TranslationCancelledError)) console.warn('局部翻译失败');
+    }
+}, 250);
 
 // config.style 对应的展示样式 class（无样式/未匹配则 undefined）
 function styleClassOf(styleValue: number | string): string | undefined {
@@ -811,6 +650,8 @@ const ALL_DISPLAY_CLASSES: string[] = options.styles
 export function createBilingualContentNode(text: string): HTMLElement {
     const newNode = document.createElement("span");
     newNode.classList.add("bilingual-translate-bilingual-content");
+    newNode.lang = config.to || "";
+    newNode.translate = false;
 
     const textNode = document.createElement("span");
     textNode.classList.add("bilingual-translate-bilingual-text");

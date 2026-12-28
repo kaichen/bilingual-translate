@@ -54,3 +54,20 @@ describe("translateQueue — 并发控制（注入 max）", () => {
     expect(canAcceptMoreTasks()).toBe(true);
   });
 });
+
+it('停止整页翻译时释放队列名额，字幕仍可完成，旧页面排队项不会启动', async () => {
+  configureQueue(() => 1);
+  const page = new AbortController();
+  const video = new AbortController();
+  let finish!: () => void;
+  const running = enqueueTranslation(() => new Promise<void>(resolve => { finish = resolve; }), page.signal);
+  let started = false;
+  const pending = enqueueTranslation(async () => { started = true; }, page.signal);
+  const subtitle = enqueueTranslation(async () => '字幕', video.signal);
+  const rejected = Promise.all([running, pending].map(item => expect(item).rejects.toThrow('取消')));
+  page.abort();
+  await rejected;
+  await expect(subtitle).resolves.toBe('字幕');
+  expect(started).toBe(false);
+  finish();
+});

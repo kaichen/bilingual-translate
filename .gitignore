@@ -38,6 +38,7 @@ lerna-debug.log*
 # System
 .DS_Store
 Thumbs.db
+!/public/icon/
 
 # Environment
 .env

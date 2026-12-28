@@ -82,6 +82,7 @@ export class Config {
             this.service = services.chromeGemma;
         }
         if (!providerOf(this.service)) this.service = defaultOption.service;
+        if (this.hotkey === 'TripleClickScree') this.hotkey = 'TripleClickScreen';
     }
 }
 

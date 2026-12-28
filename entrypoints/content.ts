@@ -1,92 +1,96 @@
-import { handleTranslation, autoTranslateEnglishPage, restoreOriginalContent, restyleTranslations, isPageTranslated } from "./main/trans";
+import { handleTranslation, autoTranslateEnglishPage, restoreOriginalContent, restyleTranslations, isPageTranslated, pageResults } from "./main/trans";
 import { cache } from "./translate/cache";
 import { constants } from "@/entrypoints/utils/constant";
 import { getCenterPoint } from "@/entrypoints/utils/common";
 import './style.css';
 import { config, configReady } from "@/entrypoints/config/config";
 import { cancelAllTranslations } from "@/entrypoints/translate/translateApi";
-import { getTranslationActivity } from "@/entrypoints/translate/translateQueue";
+import { checkConfig } from "./config/check";
+import { validateConfig } from "./config/config-check";
+import { retryFailedTranslations } from "./ui/icon";
+import { setupInputBoxTranslation } from "./main/input-translation";
+import type { Config } from "./config/model";
 import { getDomainKey } from "@/entrypoints/utils/domain";
-import { mountSubstackSubtitleTranslation, mountYouTubeSubtitleTranslation } from "@/entrypoints/main/youtube-subtitle";
+import { syncSubtitleSettings, subtitleState } from "@/entrypoints/main/youtube-subtitle";
 import { parseHoverHotkey, eventMainKeyToken, isHoverMatch } from "@/entrypoints/main/trigger";
-import { type ContentMessage, type BackgroundMessage } from "@/entrypoints/utils/messages";
+import { type ContentMessage, type BackgroundMessage, type PageState } from "@/entrypoints/utils/messages";
 
 export default defineContentScript({
     matches: ['<all_urls>'],  // 匹配所有页面
     runAt: 'document_end',  // 在页面加载完成后运行
     async main() {
         await configReady // 等待配置加载完成
-        // 添加手动翻译事件监听器
         setupManualTranslationTriggers();
-        // 自动翻译：全局开关，或当前站点在「始终翻译」列表中
-        const alwaysOnSite = (config.autoTranslateDomains || []).includes(getDomainKey(location.href));
-        if (config.autoTranslate || alwaysOnSite) autoTranslationEvent();
-        
-        mountYouTubeSubtitleTranslation();
-        mountSubstackSubtitleTranslation();
+        setupInputBoxTranslation();
+        const domain = getDomainKey(location.href);
+        const notify = () => void browser.runtime.sendMessage({ type: 'pageStateChanged' } satisfies BackgroundMessage).catch(() => {});
+        const state = (): PageState => ({ domain, subtitles: subtitleState(), ...pageResults() });
+        let revision = 0;
+        async function translate(action: 'fullPage' | 'restore' | 'retry') {
+            const id = ++revision;
+            if (action === 'restore') restoreOriginalContent();
+            else if (!await checkConfig() || id !== revision) {
+                return { status: 'invalid', reason: validateConfig(config).reason || '请检查本地模型状态。' };
+            } else if (action === 'retry') retryFailedTranslations();
+            else autoTranslateEnglishPage();
+            notify();
+            return { status: 'success', action };
+        }
+        if (config.autoTranslate || config.autoTranslateDomains.includes(domain)) void translate('fullPage');
+        syncSubtitleSettings();
+        cache.cleaner();
 
-        // 译文样式动态切换：popup 改样式后，实时重刷页面已有译文节点（无需重译）
-        storage.watch('local:config', (newValue: any, oldValue: any) => {
-            try {
-                const next = typeof newValue === 'string' ? JSON.parse(newValue) : newValue;
-                const prev = typeof oldValue === 'string' ? JSON.parse(oldValue) : oldValue;
-                if (next && next.style !== prev?.style) restyleTranslations(next.style);
-                if (next?.youtubeSubtitle && !prev?.youtubeSubtitle) {
-                    mountYouTubeSubtitleTranslation();
-                    mountSubstackSubtitleTranslation();
-                }
-                // 即时切换翻译模式：页面已翻译时按新模式重排（还原后重译，命中本地缓存近乎即时、无新请求）
-                if (next && next.display !== prev?.display && isPageTranslated()) {
+        // 切换语言或服务后停止旧任务，等用户确认再向新服务发请求。纯样式变化无需重新翻译。
+        storage.watch<string>('local:config', (value: string | null, previous: string | null) => {
+            if (!value || !previous) return;
+            const next: Config = JSON.parse(value);
+            const prev: Config = JSON.parse(previous);
+            const service = next.service;
+            const changed = service !== prev.service || next.to !== prev.to
+                || next.sourceLanguages?.join() !== prev.sourceLanguages?.join()
+                || next.custom !== prev.custom || next.proxy?.[service] !== prev.proxy?.[service]
+                || next.model?.[service] !== prev.model?.[service] || next.customModel?.[service] !== prev.customModel?.[service];
+            const mode = next.display !== prev.display;
+            if (changed || mode) {
+                revision++;
+                const results = pageResults();
+                if (results.active || results.busy || results.completed || results.failed) {
                     restoreOriginalContent();
-                    autoTranslateEnglishPage();
+                    if (mode && !changed && results.active) void translate('fullPage');
+                    notify();
                 }
-            } catch { /* 忽略解析失败 */ }
+            }
+            if (next.style !== prev.style) restyleTranslations(next.style);
+            if (next.theme !== prev.theme) {
+                document.querySelectorAll<HTMLElement>('[data-bt-tip-theme]').forEach(tip => {
+                    tip.dataset.btTipTheme = next.theme;
+                });
+            }
+            if (changed || next.youtubeSubtitle !== prev.youtubeSubtitle || next.youtubeDubbing !== prev.youtubeDubbing
+                || next.youtubeDubbingSource !== prev.youtubeDubbingSource) syncSubtitleSettings(changed);
         });
 
-        cache.cleaner();    // 检测是否清理缓存
-
-        // background.ts
-        browser.runtime.onMessage.addListener((message: ContentMessage, sender: any, sendResponse: () => void) => {
-            if (message.type !== 'clearCache') return false;
-
-            cache.clean()
-            sendResponse();
-            return true;
-        });
-        
-        // 处理右键菜单触发的全文翻译和撤销
-        browser.runtime.onMessage.addListener((message: ContentMessage, sender: any, sendResponse: (response?: any) => void) => {
-            if (message.type === 'getTranslationProgress') {
-                // popup 轮询全文翻译进度（队列活动量）
-                sendResponse(getTranslationActivity());
-                return true;
-            }
-            if (message.type === 'getPageDomain') {
-                // popup「始终翻译此网站」开关用：返回当前页站点 key
-                sendResponse({ domain: getDomainKey(location.href) });
-                return true;
-            }
-            if (message.type === 'getPageTranslated') {
-                // popup 按钮状态同步的真相源：当前页是否处于全文翻译态（含常开自动翻译）
-                sendResponse({ translated: isPageTranslated() });
-                return true;
-            }
-            if (message.type === 'contextMenuTranslate') {
-                if (message.action === 'fullPage') {
-                    // 触发全文翻译
-                    autoTranslateEnglishPage();
-                    sendResponse({ status: 'success', action: 'translated' });
+        browser.runtime.onMessage.addListener((message: ContentMessage, _sender: unknown, reply: (response?: unknown) => void) => {
+            switch (message.type) {
+                case 'clearCache':
+                    cache.clean();
+                    reply({ status: 'success' });
+                    break;
+                case 'getPageState': reply(state()); break;
+                case 'getPageDomain': reply({ domain }); break;
+                case 'getPageTranslated': reply({ translated: isPageTranslated() }); break;
+                case 'contextMenuTranslate':
+                    void translate(message.action).then(reply, () => reply({ status: 'error', reason: '翻译失败，请刷新网页后重试。' }));
                     return true;
-                } else if (message.action === 'restore') {
-                    // 撤销翻译，恢复原文（用户操作 → 0.5s 淡出动画）
-                    restoreOriginalContent(true);
-                    sendResponse({ status: 'success', action: 'restored' });
-                    return true;
-                }
+                default: return false;
             }
             return false;
         });
-        
+        notify();
+        // 右键打开菜单前也覆盖单段翻译和其他窗口切回的情形。
+        window.addEventListener('focus', notify);
+        document.addEventListener('contextmenu', notify, true);
+
         // 在页面卸载时清理资源
         window.addEventListener('beforeunload', () => {
             // 取消所有待处理的翻译任务
@@ -113,7 +117,8 @@ function setupManualTranslationTriggers() {
     // 2. 按下按键时
     window.addEventListener('keydown', event => {
         // 防止重复事件
-        if (event.repeat) return;
+        if (event.repeat || event.isComposing) return;
+        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'))) return;
         
         // 在 Mac 上禁止 cmd 键参与快捷键
         const isMac = /Mac|iPod|iPhone|iPad/.test(navigator.platform);
@@ -149,7 +154,7 @@ function setupManualTranslationTriggers() {
         // 清除修饰键状态
         if (!event.altKey) mouseHotkeysPressed.delete('alt');
         if (!event.ctrlKey) mouseHotkeysPressed.delete('control');
-        if (!event.metaKey) mouseHotkeysPressed.delete('control');
+
         if (!event.shiftKey) mouseHotkeysPressed.delete('shift');
         
         // 如果当前按键集合为空、之前激活过快捷键、且未按其他键、未滑动翻译，则触发悬停翻译
@@ -193,8 +198,8 @@ function setupManualTranslationTriggers() {
                 return
         }
 
-        // 检查插件是否开启
-        handleTranslation(coordinate!.x, coordinate!.y);
+        // 多指依次落下时，触点数达到设定值后才有中心坐标。
+        if (coordinate) handleTranslation(coordinate.x, coordinate.y);
     });
 
     // 修饰键+点击翻译：按住 Alt/Option 点击文字，翻译其所在 DOM（捕获阶段先于页面默认行为，抑制链接跳转等）
@@ -238,14 +243,6 @@ function setupManualTranslationTriggers() {
             clearTimeout(timer);
         }
     });
-    document.body.addEventListener('mousemove', event => {
-        // 检测鼠标是否移动，如果鼠标移动超过10像素，取消长按事件
-        if (config.hotkey === constants.LongPress
-            && Math.abs(event.clientX - startPos.x) > 10 || Math.abs(event.clientY - startPos.y) > 10) {
-            clearTimeout(timer);
-        }
-    });
-
 
     // 8、鼠标中键翻译事件
     document.body.addEventListener('mousedown', event => {
@@ -283,399 +280,3 @@ function setupManualTranslationTriggers() {
         }
     });
 }
-
-// 注册自动翻译事件
-function autoTranslationEvent() {
-    // 自动翻译英文页面
-    autoTranslateEnglishPage();
-}
-
-// 清除所有翻译的函数
-function clearAllTranslations() {
-    // 1. 移除所有翻译结果元素
-    document.querySelectorAll('.bilingual-translate-translation').forEach(el => el.remove());
-
-    // 2. 移除所有加载状态
-    document.querySelectorAll('.bilingual-translate-loading').forEach(el => el.remove());
-
-    // 3. 移除所有错误状态
-    document.querySelectorAll('.bilingual-translate-failure').forEach(el => el.remove());
-
-    // 4. 移除所有翻译相关的类名
-    document.querySelectorAll('.bilingual-translate-processed').forEach(el => {
-        el.classList.remove('bilingual-translate-processed');
-    });
-
-    // 5. 清除内存中的缓存
-    cache.clean();
-
-    console.log('已清除所有翻译缓存');
-}
-
-/**
- * 输入框翻译功能
- */
-function setupInputBoxTranslation() {
-    let keyPressCount = 0;
-    let keyPressTimer: NodeJS.Timeout | null = null;
-    let lastTriggerKey = '';
-    const TRIPLE_KEY_TIMEOUT = 1000; // 1秒内连续按三下才生效
-    
-    // 监听键盘事件
-    document.addEventListener('keydown', async (event) => {
-        // 检查功能是否启用
-        if (config.inputBoxTranslationTrigger === 'disabled') {
-            return;
-        }
-        
-        // 检查当前焦点元素是否为输入框
-        const activeElement = document.activeElement as HTMLElement;
-        if (!isInputElement(activeElement)) {
-            return;
-        }
-        
-        // 处理不同的触发方式
-        const triggerType = config.inputBoxTranslationTrigger;
-        
-        if (triggerType === 'ctrl_enter') {
-            // Ctrl+Enter 触发
-            if (event.ctrlKey && event.key === 'Enter') {
-                event.preventDefault();
-                await handleInputBoxTranslation(activeElement);
-                return;
-            }
-        } else if (triggerType === 'triple_space' || triggerType === 'triple_equal' || triggerType === 'triple_dash') {
-            // 连按三次触发
-            let targetKey = '';
-            switch (triggerType) {
-                case 'triple_space':
-                    targetKey = ' ';
-                    break;
-                case 'triple_equal':
-                    targetKey = '=';
-                    break;
-                case 'triple_dash':
-                    targetKey = '-';
-                    break;
-            }
-            
-            // 只响应目标按键
-            if (event.key !== targetKey) {
-                // 如果按的不是目标键，重置计数器
-                keyPressCount = 0;
-                lastTriggerKey = '';
-                if (keyPressTimer) {
-                    clearTimeout(keyPressTimer);
-                    keyPressTimer = null;
-                }
-                return;
-            }
-            
-            // 检查是否是同一个按键的连续按下
-            if (lastTriggerKey !== targetKey) {
-                keyPressCount = 1;
-                lastTriggerKey = targetKey;
-            } else {
-                keyPressCount++;
-            }
-            
-            // 如果是第三次按下目标键
-            if (keyPressCount === 3) {
-                event.preventDefault(); // 阻止默认输入
-                await handleInputBoxTranslation(activeElement);
-                keyPressCount = 0; // 重置计数器
-                lastTriggerKey = '';
-            }
-            
-            // 设置超时，如果在指定时间内没有连续按满三次，就重置计数器
-            if (keyPressTimer) {
-                clearTimeout(keyPressTimer);
-            }
-            keyPressTimer = setTimeout(() => {
-                keyPressCount = 0;
-                lastTriggerKey = '';
-            }, TRIPLE_KEY_TIMEOUT);
-        }
-    });
-}
-
-/**
- * 检查元素是否为输入元素
- */
-function isInputElement(element: HTMLElement): boolean {
-    if (!element) return false;
-    
-    const tagName = element.tagName.toLowerCase();
-    const isInput = tagName === 'input';
-    const isTextarea = tagName === 'textarea';
-    const isContentEditable = element.contentEditable === 'true';
-    
-    // 对于input元素，还需要检查type属性
-    if (isInput) {
-        const inputType = (element as HTMLInputElement).type.toLowerCase();
-        const textInputTypes = ['text', 'search', 'url', 'email', 'password'];
-        return textInputTypes.includes(inputType);
-    }
-    
-    return isTextarea || isContentEditable;
-}
-
-/**
- * 获取输入框中的文本
- */
-function getInputBoxText(element: HTMLElement): string {
-    const tagName = element.tagName.toLowerCase();
-    
-    if (tagName === 'input' || tagName === 'textarea') {
-        return (element as HTMLInputElement | HTMLTextAreaElement).value.trim();
-    } else if (element.contentEditable === 'true') {
-        return element.innerText.trim();
-    }
-    
-    return '';
-}
-
-/**
- * 根据触发方式去除末尾的触发符号
- */
-function removeTriggerSymbols(text: string, triggerType: string): string {
-    if (!text || triggerType === 'disabled' || triggerType === 'ctrl_enter') {
-        return text;
-    }
-    
-    let triggerSymbol = '';
-    switch (triggerType) {
-        case 'triple_space':
-            triggerSymbol = ' ';
-            break;
-        case 'triple_equal':
-            triggerSymbol = '=';
-            break;
-        case 'triple_dash':
-            triggerSymbol = '-';
-            break;
-        default:
-            return text;
-    }
-    
-    // 去除末尾所有的触发符号
-    let cleanedText = text;
-    while (cleanedText.endsWith(triggerSymbol)) {
-        cleanedText = cleanedText.slice(0, -1);
-    }
-    
-    return cleanedText.trim();
-}
-
-/**
- * 设置输入框中的文本
- */
-function setInputBoxText(element: HTMLElement, text: string): void {
-    const tagName = element.tagName.toLowerCase();
-    
-    if (tagName === 'input' || tagName === 'textarea') {
-        const inputElement = element as HTMLInputElement | HTMLTextAreaElement;
-        inputElement.value = text;
-        
-        // 触发input事件，以便网页能感知到值的变化
-        inputElement.dispatchEvent(new Event('input', { bubbles: true }));
-        inputElement.dispatchEvent(new Event('change', { bubbles: true }));
-    } else if (element.contentEditable === 'true') {
-        element.innerText = text;
-        
-        // 触发input事件
-        element.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-}
-
-/**
- * 创建并显示翻译提示弹窗
- */
-function createTranslationTooltip(element: HTMLElement, message: string, type: 'translating' | 'success' | 'error'): HTMLElement {
-    // 移除已存在的提示
-    removeExistingTooltip();
-    
-    const tooltip = document.createElement('div');
-    tooltip.className = `bilingual-input-tooltip ${type}`;
-    tooltip.id = 'bilingual-input-translation-tooltip';
-    
-    // 添加图标和文字
-    const icon = getTooltipIcon(type);
-    tooltip.innerHTML = `${icon} ${message}`;
-    
-    // 计算位置
-    const rect = element.getBoundingClientRect();
-    const tooltipTop = rect.bottom + window.scrollY + 12;
-    const tooltipLeft = rect.left + window.scrollX + (rect.width / 2);
-    
-    tooltip.style.top = `${tooltipTop}px`;
-    tooltip.style.left = `${tooltipLeft}px`;
-    tooltip.style.transform = 'translateX(-50%)';
-    
-    // 如果禁用动画，直接显示，否则使用淡入效果
-    if (!config.animations) {
-        tooltip.style.opacity = '1';
-        tooltip.style.transform = 'translateX(-50%) translateY(0)';
-    } else {
-        tooltip.style.opacity = '0';
-        setTimeout(() => {
-            tooltip.classList.add('show');
-        }, 10);
-    }
-    
-    document.body.appendChild(tooltip);
-    return tooltip;
-}
-
-/**
- * 获取提示图标
- */
-function getTooltipIcon(type: 'translating' | 'success' | 'error'): string {
-    const icons = {
-        translating: '•',
-        success: '✓',
-        error: '!'
-    };
-    return icons[type];
-}
-
-/**
- * 移除现有的提示弹窗
- */
-function removeExistingTooltip(): void {
-    const existing = document.getElementById('bilingual-input-translation-tooltip');
-    if (existing) {
-        if (!config.animations) {
-            // 如果禁用动画，直接移除
-            existing.remove();
-        } else {
-            // 使用淡出动画
-            existing.classList.add('hide');
-            setTimeout(() => existing.remove(), 300);
-        }
-    }
-}
-
-/**
- * 添加输入框动画效果
- */
-function addInputBoxAnimation(element: HTMLElement, animationType: 'translating' | 'success' | 'error'): void {
-    // 如果禁用了动画，则不添加动画效果
-    if (!config.animations) {
-        return;
-    }
-    
-    // 移除已存在的动画类
-    element.classList.remove('bilingual-input-translating', 'bilingual-input-success', 'bilingual-input-error');
-    
-    // 添加新的动画类
-    element.classList.add(`bilingual-input-${animationType}`);
-    
-    // 如果不是翻译中的动画，在动画完成后移除类
-    if (animationType !== 'translating') {
-        setTimeout(() => {
-            element.classList.remove(`bilingual-input-${animationType}`);
-        }, animationType === 'success' ? 1000 : 600);
-    }
-}
-
-/**
- * 专门用于输入框翻译的微软翻译函数（不使用缓存）
- * 通过background脚本调用，避免content script直接跨域请求限制
- */
-async function translateWithMicrosoft(text: string, targetLang: string): Promise<string> {
-    try {
-        // 发送消息给background脚本进行翻译
-        const result = await browser.runtime.sendMessage({
-            type: 'inputBoxTranslation',
-            text,
-            targetLang,
-        } satisfies BackgroundMessage);
-        
-        if (result && result.success) {
-            return result.translatedText;
-        } else {
-            throw new Error(result?.error || '微软翻译失败');
-        }
-    } catch (error) {
-        console.error('微软翻译请求失败:', error);
-        throw error;
-    }
-}
-
-/**
- * 处理输入框翻译
- */
-async function handleInputBoxTranslation(element: HTMLElement): Promise<void> {
-    let tooltip: HTMLElement | null = null;
-    
-    try {
-        const originalText = getInputBoxText(element);
-        
-        if (!originalText) {
-            return;
-        }
-        
-        // 根据触发方式去除末尾的触发符号
-        const cleanedText = removeTriggerSymbols(originalText, config.inputBoxTranslationTrigger);
-        
-        if (!cleanedText) {
-            return;
-        }
-        
-        // 显示翻译中的动画和提示
-        addInputBoxAnimation(element, 'translating');
-        tooltip = createTranslationTooltip(element, '微软翻译中', 'translating');
-        
-        try {
-            // 直接调用微软翻译API，不使用缓存
-            const translatedText = await translateWithMicrosoft(cleanedText, config.inputBoxTranslationTarget);
-            
-            if (translatedText && translatedText !== cleanedText) {
-                // 移除翻译中的动画
-                element.classList.remove('bilingual-input-translating');
-                
-                // 设置翻译结果
-                setInputBoxText(element, translatedText);
-                
-                // 显示成功动画和提示
-                addInputBoxAnimation(element, 'success');
-                removeExistingTooltip();
-                tooltip = createTranslationTooltip(element, '翻译成功', 'success');
-            } else {
-                // 翻译结果与原文相同或为空
-                element.classList.remove('bilingual-input-translating');
-                addInputBoxAnimation(element, 'error');
-                removeExistingTooltip();
-                tooltip = createTranslationTooltip(element, '内容无需翻译', 'error');
-            }
-        } catch (translationError) {
-            // 翻译失败
-            element.classList.remove('bilingual-input-translating');
-            addInputBoxAnimation(element, 'error');
-            removeExistingTooltip();
-            tooltip = createTranslationTooltip(element, '微软翻译失败', 'error');
-            console.error('微软翻译失败:', translationError);
-        }
-        
-        // 自动隐藏提示
-        setTimeout(() => removeExistingTooltip(), 2500);
-        
-    } catch (error) {
-        console.error('输入框翻译失败:', error);
-        
-        // 移除翻译中的动画
-        element.classList.remove('bilingual-input-translating');
-        
-        // 显示错误动画和提示
-        addInputBoxAnimation(element, 'error');
-        removeExistingTooltip();
-        tooltip = createTranslationTooltip(element, '翻译服务暂时不可用', 'error');
-        
-        // 自动隐藏错误提示
-        setTimeout(() => removeExistingTooltip(), 3000);
-    }
-}
-
-// 初始化输入框翻译功能
-setupInputBoxTranslation();

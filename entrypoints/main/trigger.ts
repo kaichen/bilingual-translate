@@ -39,6 +39,7 @@ export function eventMainKeyToken(event: KeyboardEvent): string | null {
     const code = event.code?.toLowerCase();
 
     if (code && code.startsWith('key')) return code.slice(3);
+    if (key === ' ') return 'space';
     if (key.length === 1) return key;
     if (/^f\d+$/.test(key)) return key;
     if (HOVER_SPECIAL_KEYS.has(key)) return key;

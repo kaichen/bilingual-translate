@@ -1,163 +1,83 @@
-@keyframes spin {
-    0% { transform: rotate(-1deg); }
-    100% { transform: rotate(360deg); }
-}
+@keyframes bt-spin { to { transform: rotate(360deg); } }
 .bilingual-translate-loading {
-    border: 3px solid #f3f3f3; /* 轨迹灰色 */
-    border-top: 3px solid blue;   /* 主色调，首次翻译蓝色、缓存应改为绿色 */
-    border-radius: 50%;
-    width: 12px;
-    height: 12px;
-    animation: spin 1s linear infinite;
     display: inline-block;
-}
-
-/* 静态加载样式（禁用动画时） */
-.bilingual-translate-loading.static {
-    animation: none;
-    background: radial-gradient(circle, rgb(230, 151, 171) 30%, rgba(230, 151, 171, 0.6) 70%);
-    border: 2px solid rgb(200, 121, 141);
-    box-shadow: 0 0 8px rgba(230, 151, 171, 0.4);
-    position: relative;
-}
-
-/* 添加一个微妙的内阴影效果 */
-.bilingual-translate-loading.static::before {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    right: 2px;
-    bottom: 2px;
-    background: linear-gradient(135deg, rgba(255,255,255,0.3) 0%, transparent 50%, rgba(0,0,0,0.1) 100%);
+    width: .8em;
+    height: .8em;
+    margin-inline-start: .45em;
+    vertical-align: baseline;
+    border: 2px solid #4db69159;
+    border-top-color: color-mix(in srgb, #23967d 70%, currentColor);
     border-radius: 50%;
-    pointer-events: none;
+    animation: bt-spin .9s linear infinite;
 }
-
-.bilingual-translate-retry-wrapper {
+.bilingual-translate-loading.static { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+    .bilingual-translate-loading { animation: none; }
+}
+[data-bt-tip-theme="light"] { color-scheme: light; }
+[data-bt-tip-theme="dark"] { color-scheme: dark; }
+[data-bt-tip-theme="auto"] { color-scheme: light dark; }
+.bilingual-translate-retry-wrapper, .bilingual-input-tooltip, .bilingual-translate-toast {
+    box-sizing: border-box;
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
+    font: 500 13px/1.55 system-ui, -apple-system, "PingFang SC", sans-serif;
+    text-align: left;
+    white-space: normal;
+    gap: 8px;
+    border-radius: 8px;
+    color: light-dark(#794113, #ffd39b);
+    background: light-dark(#fff0d8, #483522);
+    padding: 3px 9px;
 }
-.bilingual-translate-retry, .bilingual-translate-reason {
-    color: #428ADF;
+.bilingual-translate-retry-wrapper { margin: 4px 0 4px .45em; vertical-align: middle; }
+.bilingual-translate-retry-wrapper button, .bilingual-input-tooltip button {
+    all: unset;
+    padding: 3px;
+    font: inherit;
     text-decoration: underline;
-    text-underline-offset: 0.2em;
-    margin-left: 0.2em;
-    font-size: 1em;
+    text-underline-offset: 3px;
     cursor: pointer;
+    color: inherit;
+    font-weight: 650;
 }
-
-/* 输入框翻译相关样式 - 柔和呼吸效果 */
-@keyframes inputBoxTranslating {
-    0% {
-        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-    }
-    50% {
-        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
-    }
-    100% {
-        box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.15);
-    }
+.bilingual-translate-retry-wrapper button:focus-visible, .bilingual-input-tooltip button:focus-visible {
+    outline: 2px solid currentColor;
+    border-radius: 4px;
 }
-
-@keyframes inputBoxSuccess {
-    0% {
-        box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.4);
-    }
-    50% {
-        box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.3);
-    }
-    100% {
-        box-shadow: none;
-    }
-}
-
-@keyframes inputBoxError {
-    0% {
-        box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.4);
-        transform: translateX(0);
-    }
-    25% {
-        transform: translateX(-1px);
-    }
-    75% {
-        transform: translateX(1px);
-    }
-    100% {
-        box-shadow: none;
-        transform: translateX(0);
-    }
-}
-
-.bilingual-input-translating {
-    animation: inputBoxTranslating 3s infinite ease-in-out;
-    transition: all 0.3s ease;
-}
-
-.bilingual-input-success {
-    animation: inputBoxSuccess 1.5s ease-out;
-}
-
-.bilingual-input-error {
-    animation: inputBoxError 0.5s ease-out;
-}
-
-/* 翻译提示弹窗样式 - 柔和低调设计 */
-.bilingual-input-tooltip {
+.bilingual-input-tooltip, .bilingual-translate-toast {
     position: fixed;
-    background: rgba(0, 0, 0, 0.75);
-    color: white;
-    padding: 8px 12px;
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 400;
-    z-index: 10000;
-    pointer-events: none;
-    transition: all 0.2s ease;
-    backdrop-filter: blur(8px);
-    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
-    transform: translateY(3px);
+    z-index: 2147483647;
+    padding: 9px 14px;
+    max-width: min(420px, calc(100vw - 16px));
+    box-shadow: 0 3px 18px #061e1933;
+    border: 1px solid light-dark(#a7cdbd, #477463);
+    color: light-dark(#145347, #c9f5e1);
+    background: light-dark(#ebf7ef, #192f29);
+    overflow-wrap: anywhere;
 }
-
-.bilingual-input-tooltip.show {
-    opacity: 1;
-    transform: translateY(0);
+.bilingual-input-tooltip.success, .bilingual-translate-toast.success {
+    color: light-dark(#1a6649, #9be5be);
+    background: light-dark(#e1f5e9, #1e4334);
 }
-
-.bilingual-input-tooltip.hide {
-    opacity: 0;
-    transform: translateY(-5px);
+.bilingual-input-tooltip.error, .bilingual-translate-toast.error {
+    color: light-dark(#963b2f, #ffb5a4);
+    background: light-dark(#fcebe5, #4c302b);
+    border-color: light-dark(#ebc7bd, #89584c);
 }
+.bilingual-translate-toast { top: 18px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 
-.bilingual-input-tooltip.translating {
-    background: rgba(59, 130, 246, 0.85);
+/* 跟随正文颜色调整装饰线明暗，不改变宿主页面的文字颜色。 */
+:is(.bilingual-display-solid-underline, .bilingual-display-dot-underline, .bilingual-display-wavy, .bilingual-display-border) {
+    --bt-line-color: color-mix(in srgb, #23967d 70%, currentColor);
 }
-
-.bilingual-input-tooltip.success {
-    background: rgba(34, 197, 94, 0.85);
-}
-
-.bilingual-input-tooltip.error {
-    background: rgba(239, 68, 68, 0.85);
-}
-
-/* 图标旋转动画 */
-@keyframes spin {
-    from {
-        transform: rotate(0deg);
-    }
-    to {
-        transform: rotate(360deg);
-    }
-}
-
-/* display 译文显示样式*/
 
 /* 实线下划线 */
 .bilingual-display-solid-underline {
     text-decoration-line: underline;
     text-decoration-style: solid;
-    text-decoration-color: #409eff;
+    text-decoration-color: var(--bt-line-color);
     text-decoration-thickness: 2px;
     text-underline-offset: 0.2em;
 }
@@ -166,14 +86,14 @@
 .bilingual-display-dot-underline {
     text-decoration-line: underline;
     text-decoration-style: dotted;
-    text-decoration-color: #409eff;
+    text-decoration-color: var(--bt-line-color);
     text-decoration-thickness: 2px;
     text-underline-offset: 0.2em;
 }
 
 /* 荧光划线 */
 .bilingual-display-highlight-underline {
-    background: linear-gradient(transparent 60%, #ffd700 40%);
+    background: linear-gradient(transparent 68%, #53d69d6b 68%);
 }
 
 /* 双语模式，block 强制换行、inline-block 自适应换行 */
@@ -185,12 +105,6 @@
     background: transparent; /* 确保背景透明，与周围背景融合 */
     box-sizing: border-box; /* 使用 border-box 模型，确保内外边距和边框计算正确 */
     overflow-wrap: break-word; /* 处理长单词或 URL 的断行，避免溢出 */
-}
-
-/* 移除翻译时的 0.5s 淡出动画（!important 防宿主页样式干扰） */
-.bilingual-translate-fade-out {
-    transition: opacity 0.5s ease !important;
-    opacity: 0 !important;
 }
 
 .bilingual-translate-bilingual-text {
@@ -206,22 +120,23 @@
 
 /* 马克笔 */
 .bilingual-display-marker {
-    background: #ffeb3b;
+    background: #b6f1d8;
+    color: #0b3228;
     padding: 0;
     line-height: 1.6;
     display: inline;
     box-decoration-break: clone;
 }
 
-.bilingual-display-lightyellow {
-    background-color: rgba(255, 235, 59, 0.2);
+.bilingual-display-mint {
+    background-color: #43c69230;
 }
 
 .bilingual-display-border {
     display: inline-block;
     max-width: 100%;
     box-sizing: border-box;
-    border: 1px solid #409eff;
+    border: 1px solid var(--bt-line-color);
     border-radius: 4px;
     padding: 2px 6px;
 }
@@ -229,7 +144,7 @@
 .bilingual-display-wavy {
     text-decoration-line: underline;
     text-decoration-style: wavy;
-    text-decoration-color: #409eff;
+    text-decoration-color: var(--bt-line-color);
     text-decoration-thickness: 1.5px;
     text-underline-offset: 0.2em;
 }
@@ -259,9 +174,9 @@
     box-sizing: border-box;
     padding: 3px 10px;
     border-radius: 4px;
-    background: rgba(0, 0, 0, 0.78);
-    color: #fff;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    background: rgb(9 25 21 / 84%);
+    color: #fcfbf6;
+    text-shadow: 0 1px 2px #061610;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
@@ -273,7 +188,7 @@
 
 #fl-youtube-subtitle .fl-youtube-subtitle-translation {
     font-size: clamp(14px, 1.9vh, 22px);
-    color: #dbeafe;
+    color: #bdf5dc;
 }
 
 .fl-youtube-subtitle-player .ytp-caption-window-container {

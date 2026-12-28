@@ -1,7 +1,7 @@
 import {_service} from "@/entrypoints/providers/service";
 import {config, configReady} from "@/entrypoints/config/config";
 import {CONTEXT_MENU_IDS} from "@/entrypoints/utils/constant";
-import {type BackgroundMessage, type TranslateRequest} from "@/entrypoints/utils/messages";
+import {type BackgroundMessage, type TranslateRequest, type PageState} from "@/entrypoints/utils/messages";
 import {microsoftTranslate} from "@/entrypoints/providers/translate/microsoft";
 import {providerOf} from "@/entrypoints/providers/registry";
 
@@ -10,118 +10,63 @@ import { chromeAI } from '@/entrypoints/providers/translate/chrome-builtin-ai';
 // 原生请求由发送上下文隔离，取消只影响当前页面的任务。
 const chromeRequests = new Map<string, AbortController>();
 
-// 翻译状态管理
-let translationStateMap = new Map<number, boolean>(); // tabId -> isTranslated
+// 计数由后台串行累加，避免并行翻译把页面中的旧偏好写回设置。
+let countWrite = Promise.resolve();
+function recordRequest() {
+    if (!browser.storage?.local) return;
+    countWrite = countWrite.then(async () => {
+        const { translationCount = 0 } = await browser.storage.local.get('translationCount');
+        await browser.storage.local.set({ translationCount: Number(translationCount) + 1 });
+    }).catch(() => { /* 统计失败不影响翻译 */ });
+}
+
+async function getPageState(tabId: number): Promise<PageState | undefined> {
+    return browser.tabs.sendMessage(tabId, { type: 'getPageState' }).catch(() => undefined);
+}
+
+// 菜单在不同标签页间共享，始终以活动页中的实际结果为准。
+let menuRevision = 0;
+async function syncMenu(tabId: number) {
+    if (!browser.contextMenus) return;
+    const [active] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+    if (active?.id !== tabId) return;
+    const revision = ++menuRevision;
+    const state = await getPageState(tabId);
+    if (revision !== menuRevision) return;
+    const canRestore = !!(state?.active || state?.busy || state?.completed || state?.failed);
+    await Promise.all([
+        browser.contextMenus.update(CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE, { enabled: !!state && !state.active }),
+        browser.contextMenus.update(CONTEXT_MENU_IDS.RESTORE_ORIGINAL, { enabled: canRestore }),
+    ]).catch(() => { /* 扩展更新过程中菜单可能尚未创建 */ });
+}
 
 export default defineBackground({
     persistent: {
         safari: false,
     },
     main() {
-        const isContextMenuSupported = !!browser.contextMenus
-
-        // 创建右键菜单项
-        if (isContextMenuSupported) {
-            try {
-                // 创建父菜单
-                browser.contextMenus.create({
-                    id: 'bilingualtranslate-parent',
-                    title: 'bilingual translate',
-                    contexts: ['page', 'selection'],
-                });
-
-                // 创建全文翻译子菜单
-                browser.contextMenus.create({
-                    id: CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE,
-                    title: '全文翻译',
-                    parentId: 'bilingualtranslate-parent',
-                    contexts: ['page', 'selection'],
-                });
-
-                // 创建撤销翻译子菜单
-                browser.contextMenus.create({
-                    id: CONTEXT_MENU_IDS.RESTORE_ORIGINAL,
-                    title: '撤销翻译',
-                    parentId: 'bilingualtranslate-parent',
-                    contexts: ['page', 'selection'],
-                    enabled: false, // 初始状态为禁用
-                });
-
-                // 监听右键菜单点击事件
-                browser.contextMenus.onClicked.addListener((info: any, tab: any) => {
-                    if (!tab?.id) return;
-
-                    if (info.menuItemId === CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE) {
-                        // 发送消息到内容脚本触发全文翻译
-                        browser.tabs.sendMessage(tab.id, {
-                            type: 'contextMenuTranslate',
-                            action: 'fullPage'
-                        }).then(() => {
-                            // 更新翻译状态
-                            translationStateMap.set(tab.id!, true);
-                            updateContextMenus(tab.id!);
-                        }).catch((error: any) => {
-                            console.error('Failed to send message to content script:', error);
-                        });
-                    } else if (info.menuItemId === CONTEXT_MENU_IDS.RESTORE_ORIGINAL) {
-                        // 发送消息到内容脚本撤销翻译
-                        browser.tabs.sendMessage(tab.id, {
-                            type: 'contextMenuTranslate',
-                            action: 'restore'
-                        }).then(() => {
-                            // 更新翻译状态
-                            translationStateMap.set(tab.id!, false);
-                            updateContextMenus(tab.id!);
-                        }).catch((error: any) => {
-                            console.error('Failed to send message to content script:', error);
-                        });
-                    }
-                });
-
-            } catch (error) {
-                console.error('Error setting up context menu:', error);
-            }
-        } else {
-            console.log("不支持右键菜单")
+        if (browser.contextMenus) {
+            browser.runtime.onInstalled.addListener(async () => {
+                await browser.contextMenus.removeAll();
+                const parentId = 'bilingualtranslate-parent';
+                browser.contextMenus.create({ id: parentId, title: '双语翻译', contexts: ['page', 'selection'] });
+                browser.contextMenus.create({ id: CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE, title: '翻译此页', parentId, contexts: ['page', 'selection'] });
+                browser.contextMenus.create({ id: CONTEXT_MENU_IDS.RESTORE_ORIGINAL, title: '显示原文', parentId, contexts: ['page', 'selection'], enabled: false });
+            });
+            browser.contextMenus.onClicked.addListener(async (info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab) => {
+                if (!tab?.id) return;
+                const action = info.menuItemId === CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE ? 'fullPage' : 'restore';
+                await browser.tabs.sendMessage(tab.id, { type: 'contextMenuTranslate', action }).catch(() => {});
+                void syncMenu(tab.id);
+            });
+            browser.tabs.onActivated.addListener((info: { tabId: number }) => void syncMenu(info.tabId));
+            browser.tabs.onUpdated.addListener((id: number, info: { status?: string }) => {
+                if (info.status === 'complete') void syncMenu(id);
+            });
         }
-
-        // 更新右键菜单状态
-        const updateContextMenus = (tabId: number) => {
-            const isTranslated = translationStateMap.get(tabId) || false;
-
-            try {
-                // 更新全文翻译菜单项
-                browser.contextMenus.update(CONTEXT_MENU_IDS.TRANSLATE_FULL_PAGE, {
-                    enabled: !isTranslated,
-                    title: isTranslated ? '全文翻译 (已翻译)' : '全文翻译'
-                });
-                // 更新撤销翻译菜单项
-                browser.contextMenus.update(CONTEXT_MENU_IDS.RESTORE_ORIGINAL, {
-                    enabled: isTranslated,
-                    title: isTranslated ? '撤销翻译' : '撤销翻译 (无翻译)'
-                });
-            } catch (error) {
-                console.error('Failed to update context menus:', error);
-            }
-        };
-
-        // 监听标签页切换事件，更新菜单状态
-        browser.tabs.onActivated.addListener((activeInfo: any) => {
-            if (isContextMenuSupported) updateContextMenus(activeInfo.tabId);
-        });
-
-        // 监听标签页更新事件（页面刷新等）
-        browser.tabs.onUpdated.addListener((tabId: any, changeInfo: any) => {
-            if (changeInfo.status === 'complete') {
-                // 页面加载完成，重置翻译状态
-                translationStateMap.set(tabId, false);
-                if (isContextMenuSupported) updateContextMenus(tabId);
-            }
-        });
 
         // 监听标签页关闭事件，清理状态
         browser.tabs.onRemoved.addListener((tabId: any) => {
-            translationStateMap.delete(tabId);
             for (const [key, controller] of chromeRequests) {
                 if (key.startsWith(`${tabId}:`)) controller.abort(new Error('页面已关闭'));
             }
@@ -147,11 +92,10 @@ export default defineBackground({
                                 resolve({ success: true });
                                 return;
                             case 'getTranslationState':
-                                resolve({ isTranslated: translationStateMap.get(message.tabId) || false });
+                                resolve({ isTranslated: (await getPageState(message.tabId))?.active ?? false });
                                 return;
-                            case 'setTranslationState':
-                                translationStateMap.set(message.tabId, Boolean(message.isTranslated));
-                                if (isContextMenuSupported) updateContextMenus(message.tabId);
+                            case 'pageStateChanged':
+                                if (sender.tab?.id) void syncMenu(sender.tab.id);
                                 resolve({ success: true });
                                 return;
                             case 'inputBoxTranslation': {
@@ -164,6 +108,7 @@ export default defineBackground({
                         return;
                     }
 
+                    recordRequest();
                     if (message.chromeAI) {
                         if (!message.requestId) throw new Error('Chrome 翻译请求缺少编号');
                         const key = `${requestOwner}:${message.requestId}`;

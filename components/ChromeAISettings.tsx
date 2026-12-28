@@ -20,7 +20,7 @@ function FlagLink({ url }: { url: string }) {
     </>;
 }
 
-export default function ChromeAISettings({ settings }: { settings: Settings }) {
+export default function ChromeAISettings({ settings, onReady }: { settings: Settings; onReady: (ready: boolean) => void }) {
     const [status, setStatus] = useState<ChromeAIStatus>();
     const [pollError, setPollError] = useState('');
     const [initError, setInitError] = useState('');
@@ -34,12 +34,16 @@ export default function ChromeAISettings({ settings }: { settings: Settings }) {
             if (!response || !('availability' in response)) throw new Error((response && 'error' in response ? response.error : '无法读取 Chrome 模型状态'));
             if (!mounted.current) return;
             setStatus(response as ChromeAIStatus);
+            onReady(response.availability === 'available');
             setPollError('');
             // 可用状态变化后，旧的初始化错误不再有意义
             if (lastAvailability.current !== undefined && lastAvailability.current !== response.availability) setInitError('');
             lastAvailability.current = response.availability;
         } catch (err) {
-            if (mounted.current) setPollError(err instanceof Error ? err.message : String(err));
+            if (mounted.current) {
+                onReady(false);
+                setPollError(err instanceof Error ? err.message : String(err));
+            }
         }
     }
 
@@ -78,7 +82,6 @@ export default function ChromeAISettings({ settings }: { settings: Settings }) {
             <button className="bt-button bt-full-width" type="button" onClick={initialize}>下载模型</button>
             <p className="bt-native-ai-note">模型体积较大，仅需下载一次。</p>
         </>}
-        {!settings.sources.length && settings.engine === 'translator' && <p className="bt-native-ai-note">未勾选原文语言时只准备英语到目标语言。要翻译其他语言，请在上方「原文语言」里勾选后下载对应模型。</p>}
         {settings.engine === 'prompt' && <details className="bt-native-ai-setup" open={status?.availability === 'unavailable'}>
             <summary>Gemma 4 首次设置</summary>
             <ol>

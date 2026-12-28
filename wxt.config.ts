@@ -19,6 +19,14 @@ export default defineConfig({
     manifest: {
         name: 'bilingual translate',
         short_name: 'bilingual translate',
+        action: {
+            default_icon: {
+                16: 'icon/16.png',
+                24: 'icon/24.png',
+                32: 'icon/32.png',
+                48: 'icon/48.png',
+            },
+        },
         permissions: ['storage', 'contextMenus'],
     },
 

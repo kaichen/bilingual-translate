@@ -9,13 +9,13 @@ export type BackgroundMessage =
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
     | { type: 'cancelChromeTranslation'; requestId: string }
     | { type: 'getTranslationState'; tabId: number }
-    | { type: 'setTranslationState'; tabId: number; isTranslated: boolean }
+    | { type: 'pageStateChanged' }
     | { type: 'inputBoxTranslation'; text: string; targetLang: string };
 
 // —— 发往 content 的指令消息 ——
 export type ContentMessage =
-    | { type: 'contextMenuTranslate'; action: 'fullPage' | 'restore' }
-    | { type: 'getTranslationProgress' }
+    | { type: 'contextMenuTranslate'; action: 'fullPage' | 'restore' | 'retry' }
+    | { type: 'getPageState' }
     | { type: 'getPageDomain' }
     | { type: 'getPageTranslated' }
     | { type: 'clearCache' };
@@ -40,12 +40,17 @@ export interface TranslationStateResponse {
 export interface ContextMenuTranslateResponse {
     status?: string;
     action?: string;
+    reason?: string;
 }
 
-// 全文翻译进度：popup 轮询当前 tab 的队列活动量，active+pending 归零即视为首屏批次译完
-export interface TranslationProgressResponse {
-    active: number;
-    pending: number;
+// 当前页面实际显示的结果，独立于后台队列和弹窗的生命周期。
+export interface PageState {
+    domain: string;
+    active: boolean;
+    busy: boolean;
+    completed: number;
+    failed: number;
+    subtitles: 'off' | 'cc' | 'waiting' | 'translating' | 'translated' | 'original' | 'failed' | null;
 }
 
 // 当前页面站点 key（content 用 getDomainKey 计算，popup 据此做「始终翻译此网站」开关）

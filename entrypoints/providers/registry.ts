@@ -1,4 +1,5 @@
 import { customModelString, services } from "../config/option";
+import type { Config } from "../config/model";
 import type { ChromeTranslationEngine } from "./chrome-ai-types";
 
 // Provider 注册表：每个翻译服务一条记录的单一真相源。
@@ -21,12 +22,13 @@ export interface Provider {
     url?: string;        // 仅静态翻译 endpoint；动态拼接 / 无 fetch 的服务留空
     models?: string[];
     needs: Need[];
+    bilingualOnly?: boolean;
 }
 
 export const PROVIDERS: Provider[] = [
     // 传统机器翻译
     {name: services.microsoft, kind: "machine", needs: []},
-    {name: services.google, kind: "machine", needs: ["proxy"]},
+    {name: services.google, kind: "machine", needs: ["proxy"], bilingualOnly: true},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
@@ -45,6 +47,10 @@ export const providerOf = (name: string): Provider | undefined => byName.get(nam
 export const chromeEngineOf = (service: string): ChromeTranslationEngine =>
     service === services.chromeGemma ? "prompt" : "translator";
 
+export const nativeSettings = (c: Config) => ({
+    engine: chromeEngineOf(c.service), sources: [...c.sourceLanguages], to: c.to,
+});
+
 // 派生视图：以下全部从 PROVIDERS 计算得出 ----------------------------------
 
 const setOf = (pred: (p: Provider) => boolean): Set<string> =>
@@ -53,6 +59,7 @@ const setOf = (pred: (p: Provider) => boolean): Set<string> =>
 const needs = (n: Need) => (p: Provider) => p.needs.includes(n);
 
 export const servicesType = {
+    bilingualOnly: (service: string) => !!providerOf(service)?.bilingualOnly,
     machine: setOf((p) => p.kind === "machine"),
     AI: setOf((p) => p.kind === "ai"),
     useToken: setOf(needs("token")),

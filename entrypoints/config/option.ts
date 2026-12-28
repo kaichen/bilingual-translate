@@ -52,22 +52,22 @@ export const options = {
         {value: "ThreeFinger", label: "三指翻译"},
         {value: "FourFinger", label: "四指翻译"},
         {value: "DoubleClickScree", label: "双击翻译"},
-        {value: "TripleClickScree", label: "三击翻译"},
+        {value: "TripleClickScreen", label: "三击翻译"},
         
-        {value: "custom", label: "自定义快捷键（测试版）"},
+        {value: "custom", label: "自定义快捷键"},
     ],
     services: [
         // 传统机器翻译
         {value: "machine", label: "机器翻译", disabled: true},
         {value: services.microsoft, label: "微软翻译"},
-        {value: services.google, label: "谷歌翻译（在线）"},
-        {value: services.chromeTranslator, label: "Chrome 本地翻译（离线）"},
+        {value: services.google, label: "谷歌翻译"},
+        {value: services.chromeTranslator, label: "Chrome 本地翻译"},
         // 大模型翻译
-        {value: "ai", label: "AI翻译", disabled: true},
-        {value: services.chromeGemma, label: "Chrome Gemma 4（离线）"},
-        {value: services.deepseek, label: "DeepSeek️"},
+        {value: "ai", label: "AI 翻译", disabled: true},
+        {value: services.chromeGemma, label: "Chrome Gemma 4"},
+        {value: services.deepseek, label: "DeepSeek"},
         {value: services.openrouter, label: "OpenRouter"},
-        {value: services.custom, label: "自定义接口⭐️"},
+        {value: services.custom, label: "自定义接口"},
     ],
     display: [
         {value: 0, label: "仅译文模式"},
@@ -75,14 +75,14 @@ export const options = {
     ],
     // 双语翻译样式（扁平列表，无分组）
     styles: [
-        {value: 0, label: "无样式", class: "bilingual-display-default"},
-        {value: 4, label: "蓝色实线", class: "bilingual-display-solid-underline"},
-        {value: 5, label: "优雅虚线", class: "bilingual-display-dot-underline"},
-        {value: 6, label: "活泼波浪", class: "bilingual-display-wavy"},
+        {value: 0, label: "跟随网页", class: "bilingual-display-default"},
+        {value: 4, label: "松青实线", class: "bilingual-display-solid-underline"},
+        {value: 5, label: "虚线下划线", class: "bilingual-display-dot-underline"},
+        {value: 6, label: "波浪下划线", class: "bilingual-display-wavy"},
         {value: 10, label: "荧光划线", class: "bilingual-display-highlight-underline"},
         {value: 11, label: "荧光标记", class: "bilingual-display-marker"},
-        {value: 13, label: "温暖黄底", class: "bilingual-display-lightyellow"},
-        {value: 17, label: "轻巧边框", class: "bilingual-display-border"},
+        {value: 13, label: "薄荷底色", class: "bilingual-display-mint"},
+        {value: 17, label: "细边框", class: "bilingual-display-border"},
     ],
     theme: [
         {value: "auto", label: "跟随操作系统"},
@@ -119,7 +119,7 @@ export const options = {
 export const defaultOption = {
     on: true,
     to: "zh-Hans",
-    style: 5,
+    style: 0,
     display: 1,
     hotkey: "Control",
     service: services.microsoft,

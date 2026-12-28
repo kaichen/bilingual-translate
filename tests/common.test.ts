@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectPageSample, detectTextLanguage, getPageLanguage, resolvePageLanguage, shouldSkipTranslation } from "../entrypoints/utils/common";
+import { collectPageSample, detectlang, detectTextLanguage, getPageLanguage, resolvePageLanguage, shouldSkipTranslation } from "../entrypoints/utils/common";
 
 const EN = "This is a reasonably long English sentence used for language detection.";
 const ZH = "这是一段用于语言检测测试的足够长的中文句子内容示例。";
@@ -57,6 +57,17 @@ describe("detectTextLanguage — 先看文字种类，再看长度和页面语�
   it("没有文字时返回 undefined", () => {
     expect(detectTextLanguage("2024 → 100%")).toBeUndefined();
     expect(detectTextLanguage("  \n　")).toBeUndefined();
+  });
+
+  it("detectlang 准确识别主要拉丁、西里尔与阿拉伯语言", () => {
+    expect(detectlang(EN)).toBe("en");
+    expect(detectlang("Bonjour tout le monde, ceci est une phrase en français assez longue.")).toBe("fr");
+    expect(detectlang("Der schnelle braune Fuchs springt über den faulen Hund im Wald")).toBe("deu");
+    expect(detectlang("Hola a todos, esta es una frase en español suficientemente larga para detectar el idioma.")).toBe("spa");
+    expect(detectlang("Это достаточно длинное русское предложение для проверки определения языка.")).toBe("ru");
+    expect(detectlang("مرحبا بكم في موقعنا")).toBe("arb");
+    expect(detectlang("สวัสดีครับ ยินดีต้อนรับ")).toBe("tha");
+    expect(detectlang("שלום")).toBe("und");
   });
 });
 

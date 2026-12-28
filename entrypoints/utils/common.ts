@@ -1,5 +1,5 @@
 // 防抖限流函数，可传递参数
-import {franc} from "franc-min";
+import { detectLanguageCode } from "./lang-detect";
 
 // 防抖限流函数，可传递参数
 export function throttle(fn: (...args: any[]) => void, interval: number) {
@@ -21,7 +21,7 @@ const detectLangCache = new Map<string, string>();
 export function detectlang(origin: string): string {
     const cached = detectLangCache.get(origin);
     if (cached !== undefined) return cached;
-    const find = franc(origin, {minLength: 0});
+    const find = detectLanguageCode(origin);
     let result: string;
     // 返回对应的标准语言代码
     switch (find) {

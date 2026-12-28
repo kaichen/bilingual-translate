@@ -52,12 +52,12 @@ async function getPageState(tabId: number): Promise<PageState | undefined> {
 
 // 菜单在不同标签页间共享，始终以活动页中的实际结果为准。
 let menuRevision = 0;
-async function syncMenu(tabId: number) {
+async function syncMenu(tabId: number, prefetchedState?: PageState) {
     if (!browser.contextMenus) return;
     const [active] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
     if (active?.id !== tabId) return;
     const revision = ++menuRevision;
-    const state = await getPageState(tabId);
+    const state = prefetchedState ?? await getPageState(tabId);
     if (revision !== menuRevision) return;
     const canRestore = !!(state?.active || state?.busy || state?.completed || state?.failed);
     await Promise.all([
@@ -123,7 +123,7 @@ export default defineBackground({
                                 resolve({ isTranslated: (await getPageState(message.tabId))?.active ?? false });
                                 return;
                             case 'pageStateChanged':
-                                if (sender.tab?.id) void syncMenu(sender.tab.id);
+                                if (sender.tab?.id) void syncMenu(sender.tab.id, message.state);
                                 resolve({ success: true });
                                 return;
                             case 'inputBoxTranslation': {

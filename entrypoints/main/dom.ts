@@ -7,7 +7,6 @@ import {
     querySiteRuleNodes,
     selectSiteRuleNode
 } from "@/entrypoints/main/site-rules";
-import { html } from 'js-beautify';
 import { handleBtnTranslation } from "@/entrypoints/main/trans";
 
 // 直接翻译的标签集合（块级元素）
@@ -105,14 +104,23 @@ export function getTranslationTargetText(target: TranslationTarget): string {
         .trim();
 }
 
+function extractSourceText(node: Node): string {
+    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
+    if (!(node instanceof Element)) return '';
+    if (node.matches(TRANSLATION_UI_SELECTOR)) return '';
+    let text = '';
+    for (let child = node.firstChild; child; child = child.nextSibling) {
+        text += extractSourceText(child);
+    }
+    return text;
+}
+
 export function getTranslationTargetSourceText(target: TranslationTarget): string {
     if (target.kind === 'node-group') {
         return getTranslationTargetText(target);
     }
 
-    const clone = target.element.cloneNode(true) as Element;
-    clone.querySelectorAll(TRANSLATION_UI_SELECTOR).forEach(node => node.remove());
-    return (clone.textContent || '').trim();
+    return extractSourceText(target.element).trim();
 }
 
 export function getTranslationTargetSourceKey(target: TranslationTarget): string {
@@ -262,11 +270,20 @@ function normalizeTranslationTargets(elements: Element[]): TranslationTarget[] {
         .filter(element => !shouldSkipNode(element, element.tagName.toLowerCase()))
         .sort(compareNodes);
     const candidateSet = new Set(candidates);
+    // 预构建「拥有候选后代的祖先」集合：沿 parentElement 上溯遇到已记录节点即停，均摊 O(N)。
+    const ancestorsWithCandidate = new Set<Element>();
+    for (const candidate of candidateSet) {
+        let parent = candidate.parentElement;
+        while (parent && !ancestorsWithCandidate.has(parent)) {
+            ancestorsWithCandidate.add(parent);
+            parent = parent.parentElement;
+        }
+    }
     const targets: TranslationTarget[] = [];
 
     for (const element of candidates) {
-        if (hasCandidateDescendant(element, candidateSet)) {
-            for (const nodes of collectDirectNodeGroups(element, candidateSet)) {
+        if (ancestorsWithCandidate.has(element)) {
+            for (const nodes of collectDirectNodeGroups(element, candidateSet, ancestorsWithCandidate)) {
                 targets.push({
                     kind: 'node-group',
                     host: element,
@@ -297,16 +314,11 @@ function compareNodes(a: Node, b: Node): number {
     return 0;
 }
 
-function hasCandidateDescendant(element: Element, candidateSet: Set<Element>): boolean {
-    for (const candidate of candidateSet) {
-        if (candidate !== element && element.contains(candidate)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-function collectDirectNodeGroups(host: Element, candidateSet: Set<Element>): Node[][] {
+function collectDirectNodeGroups(
+    host: Element,
+    candidateSet: Set<Element>,
+    ancestorsWithCandidate: Set<Element>,
+): Node[][] {
     const groups: Node[][] = [];
     let currentGroup: Node[] = [];
 
@@ -318,7 +330,7 @@ function collectDirectNodeGroups(host: Element, candidateSet: Set<Element>): Nod
     };
 
     for (const child of Array.from(host.childNodes)) {
-        if (isCandidateBoundary(child, candidateSet)) {
+        if (isCandidateBoundary(child, candidateSet, ancestorsWithCandidate)) {
             flush();
             continue;
         }
@@ -335,12 +347,13 @@ function collectDirectNodeGroups(host: Element, candidateSet: Set<Element>): Nod
     return groups;
 }
 
-function isCandidateBoundary(node: Node, candidateSet: Set<Element>): boolean {
+function isCandidateBoundary(
+    node: Node,
+    candidateSet: Set<Element>,
+    ancestorsWithCandidate: Set<Element>,
+): boolean {
     if (!(node instanceof Element)) return false;
-    if (candidateSet.has(node)) return true;
-    for (const candidate of candidateSet) {
-        if (node.contains(candidate)) return true;
-    }
+    if (candidateSet.has(node) || ancestorsWithCandidate.has(node)) return true;
     return !inlineSet.has(node.tagName.toLowerCase());
 }
 
@@ -450,16 +463,18 @@ function shouldSkipNode(node: any, tag: string): boolean {
         isMainlyNumericContent(node);
 }
 
-// 检查文本长度
+// 检查文本长度（避免对纯文本短节点触发昂贵的 outerHTML 序列化）
 function checkTextSize(node: any): boolean {
-    // 1. 若文本内容过长
-    // 2. 或者 outerHTML 过长，都视为过长
-    // 3. 少于3个字符
     const maxTextLength = getMaxTextLength(node);
     const maxOuterHTMLLength = getMaxOuterHTMLLength(node);
-    return node.textContent.length > maxTextLength ||
-        (node.outerHTML && node.outerHTML.length > maxOuterHTMLLength) ||
-        node.textContent.length < MIN_TRANSLATABLE_TEXT_LENGTH;
+    const textLen = node.textContent?.length ?? 0;
+    if (textLen < MIN_TRANSLATABLE_TEXT_LENGTH || textLen > maxTextLength) {
+        return true;
+    }
+    if (node.childElementCount === 0 && (node.attributes?.length ?? 0) <= 4 && textLen < maxOuterHTMLLength - 512) {
+        return false;
+    }
+    return Boolean(node.outerHTML && node.outerHTML.length > maxOuterHTMLLength);
 }
 
 function getMaxTextLength(node: any): number {
@@ -570,28 +585,22 @@ function isMainlyNumericContent(node: any): boolean {
     // 检查是否为用户名或用户ID格式
     if (isUserIdentifier(text)) return true;
     
-    // 对于较长的内容，检查是否主要为数字格式
-    // 处理节点可能含有多个文本子节点的情况
-    // 这有助于更精确地识别混合内容中的数字部分
-    const textNodes = [];
-    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
-    let textNode;
-    while (textNode = walker.nextNode()) {
-        const nodeText = textNode.textContent?.trim() || '';
-        if (nodeText) {
-            textNodes.push(nodeText);
+    // 对于较长的内容，递归检查文本子节点，遇首个非数字文本节点立即早退
+    let hasTextNode = false;
+    const allNumeric = (current: Node): boolean => {
+        for (let child = current.firstChild; child; child = child.nextSibling) {
+            if (child.nodeType === Node.TEXT_NODE) {
+                const nodeText = child.nodeValue?.trim() || '';
+                if (!nodeText) continue;
+                hasTextNode = true;
+                if (!isNumericContent(nodeText)) return false;
+            } else if (child.nodeType === Node.ELEMENT_NODE) {
+                if (!allNumeric(child)) return false;
+            }
         }
-    }
-    
-    // 如果只有一个文本节点且为数字，则跳过翻译
-    if (textNodes.length === 1 && isNumericContent(textNodes[0])) return true;
-    
-    // 如果所有文本节点都是数字，则跳过翻译
-    // 这可能是表格中的数字列或者纯数字列表等
-    if (textNodes.length > 0 && textNodes.every(t => isNumericContent(t))) return true;
-    
-    // 否则不跳过，允许翻译
-    return false;
+        return true;
+    };
+    return allNumeric(node) && hasTextNode;
 }
 
 /**
@@ -776,10 +785,7 @@ export function LLMStandardHTML(node: any) {
 }
 
 export function beautyHTML(text: string): string {
-    // 1. 先替换 SVG 中的大小写敏感词
-    // 2. 再使用 js-beautify 格式化 HTML
-    text = replaceSensitiveWords(text);
-    return html(text)
+    return replaceSensitiveWords(text);
 }
 
 // 替换 svg 标签中的一些大小写敏感的词（html 不区分大小写，但 svg 标签区分大小写）

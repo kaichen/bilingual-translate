@@ -23,8 +23,8 @@ export default defineContentScript({
         setupManualTranslationTriggers();
         setupInputBoxTranslation();
         const domain = getDomainKey(location.href);
-        const notify = () => void browser.runtime.sendMessage({ type: 'pageStateChanged' } satisfies BackgroundMessage).catch(() => {});
         const state = (): PageState => ({ domain, subtitles: subtitleState(), ...pageResults() });
+        const notify = () => void browser.runtime.sendMessage({ type: 'pageStateChanged', state: state() } satisfies BackgroundMessage).catch(() => {});
         let revision = 0;
         async function translate(action: 'fullPage' | 'restore' | 'retry') {
             const id = ++revision;
@@ -171,8 +171,14 @@ function setupManualTranslationTriggers() {
         }
     });
 
-    // 4. 鼠标移动时更新位置，并根据 hotkeyPressed 决定是否触发翻译
+    let timer: number;
+    let startPos = { x: 0, y: 0 }; // startPos 记录鼠标按下时的位置
+
+    // 4. 鼠标移动时更新位置，取消超阈值长按，并根据 hotkeyPressed 决定是否触发翻译
     document.body.addEventListener('mousemove', event => {
+        if (Math.abs(event.clientX - startPos.x) > 10 || Math.abs(event.clientY - startPos.y) > 10) {
+            clearTimeout(timer);
+        }
         screen.mouseX = event.clientX;
         screen.mouseY = event.clientY;
         if (screen.hotkeyPressed) {
@@ -222,8 +228,6 @@ function setupManualTranslationTriggers() {
     });
 
     // 7、长按鼠标翻译事件（长按事件时鼠标不能移动）
-    let timer: number;
-    let startPos = { x: 0, y: 0 }; // startPos 记录鼠标按下时的位置
     document.body.addEventListener('mouseup', () => clearTimeout(timer));
     document.body.addEventListener('mousedown', event => {
         if (config.hotkey === constants.LongPress) {
@@ -235,12 +239,6 @@ function setupManualTranslationTriggers() {
                 let mouseY = event.clientY;
                 handleTranslation(mouseX, mouseY);
             }, 500) as unknown as number;
-        }
-    });
-    document.body.addEventListener('mousemove', event => {
-        // 如果鼠标移动超过10像素，取消长按事件
-        if (Math.abs(event.clientX - startPos.x) > 10 || Math.abs(event.clientY - startPos.y) > 10) {
-            clearTimeout(timer);
         }
     });
 

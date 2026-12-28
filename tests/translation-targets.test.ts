@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   collectTranslationTargets,
   SOURCE_KEY_ATTR,
+  getTranslationTargetSourceText,
   getTranslationTargetText,
   grabAllNode,
   grabNode,
@@ -226,5 +227,27 @@ describe("translation target normalization", () => {
     // 文章内语义 header/footer → 放行（其内的标题 h1 等得以翻译，正是本次修复点）
     expect(isPageChromeHeaderFooter(q("header.article-header"))).toBe(false);
     expect(isPageChromeHeaderFooter(q("footer.article-footer"))).toBe(false);
+  });
+
+  it("extracts source text without cloning and skips injected translation UI", () => {
+    const p = document.createElement("p");
+    p.innerHTML = 'Read <strong>more</strong><span class="bilingual-translate-bilingual-content"><span class="bilingual-translate-bilingual-text">阅读更多</span></span> today.';
+    document.body.innerHTML = "";
+    document.body.append(p);
+    const cloneSpy = vi.spyOn(p, "cloneNode");
+    const target = collectTranslationTargets(document.body)[0];
+    expect(getTranslationTargetSourceText(target)).toBe("Read more today.");
+    expect(cloneSpy).not.toHaveBeenCalled();
+  });
+
+  it("handles large batches of nested/sibling targets cleanly", () => {
+    (window as Window & { happyDOM?: { setURL(url: string): void } }).happyDOM?.setURL(hnUrl);
+    document.body.innerHTML = Array.from({ length: 120 }, (_, i) =>
+      `<div class="hn-comment-text">Quote line number ${i} here.<p>Paragraph body number ${i} here.</p></div>`
+    ).join("");
+    const targets = collectTranslationTargets(document.body);
+    expect(targets.length).toBe(240);
+    expect(targets[0].kind).toBe("node-group");
+    expect(targets[1].kind).toBe("element");
   });
 });

@@ -9,7 +9,7 @@ export type BackgroundMessage =
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
     | { type: 'cancelChromeTranslation'; requestId: string }
     | { type: 'getTranslationState'; tabId: number }
-    | { type: 'pageStateChanged' }
+    | { type: 'pageStateChanged'; state?: PageState }
     | { type: 'inputBoxTranslation'; text: string; targetLang: string };
 
 // —— 发往 content 的指令消息 ——

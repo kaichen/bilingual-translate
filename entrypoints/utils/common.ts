@@ -14,26 +14,44 @@ export function throttle(fn: (...args: any[]) => void, interval: number) {
     };
 }
 
+const DETECT_LANG_CACHE_MAX = 512;
+const detectLangCache = new Map<string, string>();
+
 // 输出标准的语言类型，franc 只返回最可信的结果，francAll 返回所有结果并包含确信度
 export function detectlang(origin: string): string {
+    const cached = detectLangCache.get(origin);
+    if (cached !== undefined) return cached;
     const find = franc(origin, {minLength: 0});
+    let result: string;
     // 返回对应的标准语言代码
     switch (find) {
         case "cmn":
-            return "zh-Hans";
+            result = "zh-Hans";
+            break;
         case "eng":
-            return "en";
+            result = "en";
+            break;
         case "jpn":
-            return "ja";
+            result = "ja";
+            break;
         case "kor":
-            return "ko";
+            result = "ko";
+            break;
         case "fra":
-            return "fr";
+            result = "fr";
+            break;
         case "rus":
-            return "ru";
+            result = "ru";
+            break;
         default:
-            return find; // 返回其他语言的识别结果
+            result = find; // 返回其他语言的识别结果
     }
+    if (detectLangCache.size >= DETECT_LANG_CACHE_MAX) {
+        const oldest = detectLangCache.keys().next().value;
+        if (oldest !== undefined) detectLangCache.delete(oldest);
+    }
+    detectLangCache.set(origin, result);
+    return result;
 }
 
 // 拉丁字母等靠统计才能区分的文字，至少这么长才用 franc，否则按页面语言。
@@ -45,7 +63,8 @@ const PAGE_SAMPLE_MAX_LENGTH = 2000;
 const NON_LATIN_LANGUAGE = /^(ja|zh|ko|ru|uk|bg|sr|be|ar|he|fa|th|hi|el|jpn|cmn|kor|rus|ukr|bul|srp|bel|arb|heb|pes|tha|hin|ell)\b/;
 const CYRILLIC_LANGUAGE = /^(ru|uk|bg|sr|be|rus|ukr|bul|srp|bel)\b/;
 
-const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+// 单遍正则同时统计假名 / 汉字 / 韩文 / 西里尔 / 拉丁 / 其他字母，避免 6 次全文扫描和临时数组分配。
+const RE_SCRIPTS = /([\p{Script=Hiragana}\p{Script=Katakana}])|(\p{Script=Han})|(\p{Script=Hangul})|(\p{Script=Cyrillic})|(\p{Script=Latin})|(\p{L})/gu;
 
 // 语言判断结果：certain 为 false 表示靠页面语言兜底得来，只能用来判断「已是目标语言」，不能据此排除原文语言。
 export interface DetectedLanguage {
@@ -57,15 +76,19 @@ export interface DetectedLanguage {
 // 没有任何文字（数字、符号、空白）或无从判断时返回 undefined。纯函数，可单测。
 // pageLanguage 可传函数，只在真正要用页面语言的分支才求值。
 export function detectTextLanguage(text: string, pageLanguage?: string | (() => string | undefined)): DetectedLanguage | undefined {
-    const kana = count(text, /[\p{Script=Hiragana}\p{Script=Katakana}]/gu);
-    const han = count(text, /\p{Script=Han}/gu);
-    const hangul = count(text, /\p{Script=Hangul}/gu);
-    const cyrillic = count(text, /\p{Script=Cyrillic}/gu);
-    const latin = count(text, /\p{Script=Latin}/gu);
-    const letters = count(text, /\p{L}/gu);
+    let kana = 0, han = 0, hangul = 0, cyrillic = 0, latin = 0, other = 0;
+    RE_SCRIPTS.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = RE_SCRIPTS.exec(text)) !== null) {
+        if (match[1] !== undefined) kana++;
+        else if (match[2] !== undefined) han++;
+        else if (match[3] !== undefined) hangul++;
+        else if (match[4] !== undefined) cyrillic++;
+        else if (match[5] !== undefined) latin++;
+        else other++;
+    }
+    const letters = kana + han + hangul + cyrillic + latin + other;
     if (!letters) return undefined;
-    // 阿拉伯、泰、希腊、希伯来、天城文等没单独统计的文字。
-    const other = letters - kana - han - hangul - cyrillic - latin;
 
     // 日文、中文、韩文里常夹着拉丁字母的品牌名和术语，一个字的信息量也更大，按 3 倍计。
     const cjk = (kana + han) * 3;

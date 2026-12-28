@@ -105,8 +105,17 @@ function matchRulePattern(rule: SiteRule, href: string): boolean {
     });
 }
 
+const DEFAULT_IGNORE_WITH_ASIDE = `${DEFAULT_IGNORE_SELECTOR}, aside`;
+const ignoreSelectorCache = new WeakMap<SiteRule, string>();
+let lastRuleCache: { href: string; rule: SiteRule | undefined } | null = null;
+
 export function getSiteRule(href: string = location.href): SiteRule | undefined {
-    return siteRules.find(rule => matchRulePattern(rule, href));
+    if (lastRuleCache && lastRuleCache.href === href) {
+        return lastRuleCache.rule;
+    }
+    const rule = siteRules.find(item => matchRulePattern(item, href));
+    lastRuleCache = { href, rule };
+    return rule;
 }
 
 function isSelectorRoot(node: Node): node is Element | Document | DocumentFragment {
@@ -161,12 +170,23 @@ export function applySiteRuleStyles(node: Element, rule: SiteRule | undefined = 
 }
 
 export function isIgnoredBySiteRule(node: Element, rule: SiteRule | undefined = getSiteRule()): boolean {
-    const selector = [
-        DEFAULT_IGNORE_SELECTOR,
-        // 通用扫描跳过侧栏；仅扫描显式内容选择器的站点沿用自身侧栏规则。
-        rule?.autoScan === false ? undefined : "aside",
-        rule?.ignoreSelector,
-    ].filter(Boolean).join(", ");
+    let selector: string;
+    if (!rule) {
+        selector = DEFAULT_IGNORE_WITH_ASIDE;
+    } else {
+        const cached = ignoreSelectorCache.get(rule);
+        if (cached !== undefined) {
+            selector = cached;
+        } else {
+            selector = [
+                DEFAULT_IGNORE_SELECTOR,
+                // 通用扫描跳过侧栏；仅扫描显式内容选择器的站点沿用自身侧栏规则。
+                rule.autoScan === false ? undefined : "aside",
+                rule.ignoreSelector,
+            ].filter(Boolean).join(", ");
+            ignoreSelectorCache.set(rule, selector);
+        }
+    }
 
     return Boolean(safeClosest(node, selector));
 }
@@ -217,9 +237,19 @@ function getSiteRuleSegments(node: Element, rule: SiteRule): Element[] {
 
     safeQuerySelectorAll(node, rule.segmentSelector).forEach(segment => segments.add(segment));
 
-    return Array.from(segments)
-        .filter(segment => !isIgnoredBySiteRule(segment, rule))
-        .filter(segment => !Array.from(segments).some(other => other !== segment && segment.contains(other)));
+    const filtered: Element[] = [];
+    for (const segment of segments) {
+        if (!isIgnoredBySiteRule(segment, rule)) filtered.push(segment);
+    }
+    const ancestorSet = new Set<Element>();
+    for (const segment of filtered) {
+        let parent = segment.parentElement;
+        while (parent && parent !== node.parentElement && !ancestorSet.has(parent)) {
+            ancestorSet.add(parent);
+            parent = parent.parentElement;
+        }
+    }
+    return filtered.filter(segment => !ancestorSet.has(segment));
 }
 
 function addSiteRuleNode(nodes: Set<Element>, node: Element, rule: SiteRule): void {

@@ -191,4 +191,20 @@ describe("X.com show more pre-expansion", () => {
     expect(roots).toContain(document.body);
     expect(roots).toContain(rail);
   });
+
+  it("skips getComputedStyle for non-show-more elements inside a tweet", () => {
+    renderTweet(`
+      <div data-testid="tweetText" lang="en">
+        <span>Normal line one</span>
+        <span>Normal line two</span>
+        <div>Another wrapper</div>
+      </div>
+    `);
+    const styleSpy = vi.spyOn(window, "getComputedStyle");
+    const tweetText = document.querySelector('[data-testid="tweetText"]') as HTMLElement;
+    const article = document.querySelector("article") as HTMLElement;
+    expect(findInlineXShowMoreButton(tweetText, article)).toBeNull();
+    expect(styleSpy).not.toHaveBeenCalled();
+    styleSpy.mockRestore();
+  });
 });

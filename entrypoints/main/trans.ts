@@ -40,6 +40,63 @@ let xScanTimer: ReturnType<typeof setTimeout> | null = null;
 let xRoutePollTimer: ReturnType<typeof setInterval> | null = null;
 let xLastUrl = "";
 let xShowMorePendingTargets = new WeakSet<Element>();
+const pendingMutationRoots = new Set<Element>();
+let mutationFlushHandle: number | ReturnType<typeof setTimeout> | null = null;
+let mutationUsesRaf = false;
+
+function isOwnTranslationElement(node: Node): boolean {
+    if (!(node instanceof Element)) return false;
+    const cls = node.classList;
+    return cls.contains('bilingual-translate-loading')
+        || cls.contains('bilingual-translate-bilingual-content')
+        || cls.contains('bilingual-translate-retry-wrapper')
+        || cls.contains('bilingual-translate-toast')
+        || cls.contains('bilingual-input-tooltip');
+}
+
+function cancelMutationFlush() {
+    if (mutationFlushHandle !== null) {
+        if (mutationUsesRaf && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(mutationFlushHandle as number);
+        } else {
+            clearTimeout(mutationFlushHandle as ReturnType<typeof setTimeout>);
+        }
+        mutationFlushHandle = null;
+    }
+    pendingMutationRoots.clear();
+}
+
+function scheduleMutationFlush(session: number) {
+    if (mutationFlushHandle !== null || pendingMutationRoots.size === 0) return;
+    const flush = () => {
+        mutationFlushHandle = null;
+        if (!isAutoTranslating || session !== generation) {
+            pendingMutationRoots.clear();
+            return;
+        }
+        const roots = Array.from(pendingMutationRoots);
+        pendingMutationRoots.clear();
+        const rootSet = new Set(roots);
+        for (const root of roots) {
+            if (!root.isConnected) continue;
+            // 丢弃已被本次批扫中其他祖先包含的子节点，避免重复扫描
+            let parent = root.parentElement;
+            let covered = false;
+            while (parent) {
+                if (rootSet.has(parent)) { covered = true; break; }
+                parent = parent.parentElement;
+            }
+            if (!covered) scheduleTranslationTargetScan(root, 'mutation');
+        }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+        mutationUsesRaf = true;
+        mutationFlushHandle = requestAnimationFrame(flush);
+    } else {
+        mutationUsesRaf = false;
+        mutationFlushHandle = setTimeout(flush, 16);
+    }
+}
 
 // 使用自定义属性标记已翻译的节点
 const TRANSLATED_ATTR = 'data-bt-translated';
@@ -95,6 +152,7 @@ export function restoreOriginalContent() {
     generation++;
     startedAt = -Infinity;
     clearTimeout(hoverTimer);
+    cancelMutationFlush();
     cancelAllTranslations();
     stopXContinuousTranslation();
     observer?.disconnect();
@@ -182,16 +240,19 @@ export function autoTranslateEnglishPage() {
 
             mutation.addedNodes.forEach(node => {
                 if (node.nodeType === 1) { // 元素节点
+                    if (isOwnTranslationElement(node)) return;
                     if (isX) {
                         shouldRescanX = true;
                         return;
                     }
-                    // 只处理未翻译的新目标
-                    scheduleTranslationTargetScan(node as Element, 'mutation');
+                    pendingMutationRoots.add(node as Element);
                 }
             });
         });
 
+        if (pendingMutationRoots.size > 0) {
+            scheduleMutationFlush(session);
+        }
         if (shouldRescanX) {
             scheduleXTranslationScan('mutation');
         }
@@ -270,8 +331,8 @@ export function findInlineXShowMoreButton(tweetTextEl: HTMLElement, article: Ele
     const candidates = Array.from(article.querySelectorAll<HTMLElement>(X_SHOW_MORE_CANDIDATE_SELECTOR));
 
     for (const candidate of candidates) {
-        if (!isVisibleXShowMoreCandidate(candidate)) continue;
         if (!isAllowedXShowMoreText(candidate.textContent || '')) continue;
+        if (!isVisibleXShowMoreCandidate(candidate)) continue;
 
         const clickTarget = getXShowMoreClickTarget(candidate, article);
         if (!clickTarget || seenClickTargets.has(clickTarget)) continue;
@@ -501,7 +562,7 @@ function startXContinuousTranslation() {
     stopXContinuousTranslation();
     xLastUrl = location.href;
     xScrollHandler = () => scheduleXTranslationScan('scroll');
-    window.addEventListener('scroll', xScrollHandler, true);
+    window.addEventListener('scroll', xScrollHandler, { capture: true, passive: true });
     xRoutePollTimer = setInterval(() => {
         if (xLastUrl === location.href) return;
         xLastUrl = location.href;
@@ -512,7 +573,7 @@ function startXContinuousTranslation() {
 
 function stopXContinuousTranslation() {
     if (xScrollHandler) {
-        window.removeEventListener('scroll', xScrollHandler, true);
+        window.removeEventListener('scroll', xScrollHandler, { capture: true });
         xScrollHandler = null;
     }
     if (xScanTimer) {

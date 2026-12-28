@@ -10,14 +10,40 @@ import { chromeAI } from '@/entrypoints/providers/translate/chrome-builtin-ai';
 // 原生请求由发送上下文隔离，取消只影响当前页面的任务。
 const chromeRequests = new Map<string, AbortController>();
 
-// 计数由后台串行累加，避免并行翻译把页面中的旧偏好写回设置。
+// 计数由后台内存累计并防抖批量写盘，避免每翻一段都读写 storage.local。
+const COUNT_FLUSH_DELAY_MS = 3000;
+const COUNT_FLUSH_BATCH = 50;
+let pendingCount = 0;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let countWrite = Promise.resolve();
-function recordRequest() {
-    if (!browser.storage?.local) return;
+
+function flushCount() {
+    if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+    }
+    if (pendingCount === 0 || !browser.storage?.local) return;
+    const delta = pendingCount;
+    pendingCount = 0;
     countWrite = countWrite.then(async () => {
         const { translationCount = 0 } = await browser.storage.local.get('translationCount');
-        await browser.storage.local.set({ translationCount: Number(translationCount) + 1 });
-    }).catch(() => { /* 统计失败不影响翻译 */ });
+        await browser.storage.local.set({ translationCount: Number(translationCount) + delta });
+    }).catch(() => {
+        // 统计失败不影响翻译，把未落盘的增量放回等待下次刷盘
+        pendingCount += delta;
+    });
+}
+
+function recordRequest() {
+    if (!browser.storage?.local) return;
+    pendingCount += 1;
+    if (pendingCount >= COUNT_FLUSH_BATCH) {
+        flushCount();
+        return;
+    }
+    if (!flushTimer) {
+        flushTimer = setTimeout(flushCount, COUNT_FLUSH_DELAY_MS);
+    }
 }
 
 async function getPageState(tabId: number): Promise<PageState | undefined> {
@@ -71,6 +97,8 @@ export default defineBackground({
                 if (key.startsWith(`${tabId}:`)) controller.abort(new Error('页面已关闭'));
             }
         });
+
+        browser.runtime.onSuspend?.addListener?.(() => void flushCount());
 
         // 处理消息：带 type 的是指令消息（穷尽 switch），无 type 的是普通翻译请求（交 _service 分发）
         browser.runtime.onMessage.addListener((message: BackgroundMessage | TranslateRequest, sender: chrome.runtime.MessageSender) => {

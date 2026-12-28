@@ -120,4 +120,53 @@ describe('Chrome 翻译管线', () => {
         await translateText('Hello', '', { useCache: false, service: services.chromeTranslator });
         expect(send).toHaveBeenCalledWith(expect.objectContaining({ chromeAI: { engine: 'translator', sources: [], to: 'zh-Hans' } }));
     });
+
+    it('相同原文并发请求只发一次（singleflight），部分取消不影响其余调用方，全部取消才中止底层', async () => {
+        config.service = services.deepseek;
+        let resolveReq!: (value: unknown) => void;
+        send.mockImplementation(() => new Promise(resolve => { resolveReq = resolve; }));
+
+        const c1 = new AbortController();
+        const c2 = new AbortController();
+        const p1 = translateText('Same text', '标题', { signal: c1.signal, useCache: false });
+        const p2 = translateText('Same text', '标题', { signal: c2.signal, useCache: false });
+        expect(send).toHaveBeenCalledTimes(1);
+
+        const p1Rejected = expect(p1).rejects.toThrow('取消');
+        c1.abort();
+        await p1Rejected;
+        resolveReq('同一译文');
+        expect(await p2).toBe('同一译文');
+
+        // 两个调用方全部取消时中止底层原生请求
+        config.service = services.chromeTranslator;
+        send.mockReset().mockImplementation(message => (message as { type?: string }).type === 'cancelChromeTranslation'
+            ? Promise.resolve({ success: true }) : new Promise(() => {}));
+        const a1 = new AbortController();
+        const a2 = new AbortController();
+        const n1 = translateText('Both cancel', '', { signal: a1.signal, useCache: false });
+        const n2 = translateText('Both cancel', '', { signal: a2.signal, useCache: false });
+        const n1Rejected = expect(n1).rejects.toThrow('取消');
+        const n2Rejected = expect(n2).rejects.toThrow('取消');
+        const requestId = (send.mock.calls[0][0] as { requestId: string }).requestId;
+        a1.abort();
+        expect(send).not.toHaveBeenCalledWith({ type: 'cancelChromeTranslation', requestId });
+        a2.abort();
+        expect(send).toHaveBeenCalledWith({ type: 'cancelChromeTranslation', requestId });
+        await Promise.all([n1Rejected, n2Rejected]);
+    });
+
+    it('localStorage 配额满抛 QuotaExceededError 时仍返回译文且不触发重试', async () => {
+        config.service = services.deepseek;
+        send.mockResolvedValue('成功译文');
+        const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+            throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+        });
+        try {
+            expect(await translateText('Quota test', '', { retryDelay: 0, maxRetries: 2 })).toBe('成功译文');
+            expect(send).toHaveBeenCalledTimes(1);
+        } finally {
+            setItemSpy.mockRestore();
+        }
+    });
 });

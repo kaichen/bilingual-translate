@@ -364,14 +364,33 @@ export function mountYouTubeSubtitleTranslation() {
     handleNavigation();
 }
 
+export function isSubstackPage(href: string, doc: Pick<Document, 'querySelector'> = document): boolean {
+    const domain = getMainDomain(href);
+    if (domain === 'youtube.com') return false;
+    if (domain === 'substack.com') return true;
+    return Boolean(
+        doc.querySelector(SUBSTACK_CAPTION_SELECTOR)
+        || doc.querySelector('link[href*="substackcdn.com"], script[src*="substackcdn.com"], meta[name="generator"][content*="Substack" i]')
+    );
+}
+
 export function mountSubstackSubtitleTranslation() {
     if (substackMounted) return;
-    if (getMainDomain(location.href) === 'youtube.com') return;
+    if (!isSubstackPage(location.href)) return;
     if (!config.youtubeSubtitle) return;
 
     substackMounted = true;
     substackPollTimer = window.setInterval(syncSubstackSubtitleRuntime, SUBSTACK_POLL_MS);
     syncSubstackSubtitleRuntime();
+}
+
+function unmountSubstackSubtitleTranslation() {
+    if (substackPollTimer !== null) {
+        clearInterval(substackPollTimer);
+        substackPollTimer = null;
+    }
+    substackMounted = false;
+    resetSubstackCaption();
 }
 
 function handleTimedtextMessage(event: MessageEvent) {
@@ -491,8 +510,10 @@ function translateLookahead() {
 function syncSubstackSubtitleRuntime() {
     if (!config.youtubeSubtitle) {
         hideSubstackSubtitle(true);
+        unmountSubstackSubtitleTranslation();
         return;
     }
+    if (document.hidden) return;
 
     const caption = document.querySelector<HTMLElement>(SUBSTACK_CAPTION_SELECTOR);
     if (!caption) {

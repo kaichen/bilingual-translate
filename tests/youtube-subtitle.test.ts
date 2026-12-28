@@ -14,6 +14,7 @@ vi.mock("@/entrypoints/translate/translateApi", () => ({
 import {
   extractSubstackVttUrl,
   findActiveYouTubeCue,
+  isSubstackPage,
   isSubstackSubtitleEnabled,
   normalizeSubtitleText,
   parseSubtitleTimestampMs,
@@ -196,5 +197,19 @@ describe("YouTube subtitle translation line", () => {
     expect([el.textContent, el.style.display]).toEqual(["", "none"]);
     renderSubtitleTranslation(el, "你好");
     expect([el.textContent, el.style.display]).toEqual(["你好", ""]);
+  });
+});
+
+describe("Substack page detection", () => {
+  const docWith = (selectorHit: string | null) => ({
+    querySelector: (selector: string) => (selectorHit && selector.includes(selectorHit) ? ({} as Element) : null),
+  });
+
+  it("仅在 substack.com 或含 Substack 特征的自定义域名启用轮询", () => {
+    expect(isSubstackPage("https://example.substack.com/p/video", docWith(null))).toBe(true);
+    expect(isSubstackPage("https://custom.blog/post", docWith("substackcdn.com"))).toBe(true);
+    expect(isSubstackPage("https://custom.blog/post", docWith("captionsContainer-"))).toBe(true);
+    expect(isSubstackPage("https://github.com/openai", docWith(null))).toBe(false);
+    expect(isSubstackPage("https://www.youtube.com/watch?v=abc", docWith("substackcdn.com"))).toBe(false);
   });
 });

@@ -23,11 +23,12 @@ export interface Provider {
     models?: string[];
     needs: Need[];
     bilingualOnly?: boolean;
+    batchSize?: number;  // 单次请求可合并的段数上限；声明后队列会放行对应并发以便微批处理
 }
 
 export const PROVIDERS: Provider[] = [
     // 传统机器翻译
-    {name: services.microsoft, kind: "machine", needs: []},
+    {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
     {name: services.google, kind: "machine", needs: ["proxy"], bilingualOnly: true},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
@@ -60,6 +61,7 @@ const needs = (n: Need) => (p: Provider) => p.needs.includes(n);
 
 export const servicesType = {
     bilingualOnly: (service: string) => !!providerOf(service)?.bilingualOnly,
+    batchSize: (service: string) => providerOf(service)?.batchSize,
     machine: setOf((p) => p.kind === "machine"),
     AI: setOf((p) => p.kind === "ai"),
     useToken: setOf(needs("token")),

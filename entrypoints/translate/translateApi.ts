@@ -6,7 +6,7 @@
 import { enqueueTranslation, configureQueue } from './translateQueue';
 import browser from 'webextension-polyfill';
 import { config } from '../config/config';
-import { cache } from './cache';
+import { cache, keyOf } from './cache';
 import { shouldSkipTranslation } from '../utils/common';
 import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, servicesType } from '../providers/registry';
@@ -18,10 +18,22 @@ import type { ChromeTranslationResponse, TranslateRequest } from '../utils/messa
 const isDev = process.env.NODE_ENV === 'development';
 
 // 把并发上限的实时读取注入翻译队列（队列本身不 import config，保持可单测）
-// 原生翻译逐段串行；大模型放行一批，由后台合并成一次推理。
-configureQueue(() => !servicesType.isNativeAI(config.service) ? config.maxConcurrentTranslations
-  : chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1);
+// 原生翻译逐段串行；大模型或支持微批处理的服务放行一批，由后台合并请求。
+configureQueue(() => {
+  if (servicesType.isNativeAI(config.service)) {
+    return chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1;
+  }
+  const batchSize = servicesType.batchSize(config.service);
+  return batchSize ? Math.max(config.maxConcurrentTranslations, batchSize) : config.maxConcurrentTranslations;
+});
 let pageRequests = new AbortController();
+
+interface InFlightEntry {
+  promise: Promise<string>;
+  waiters: number;
+  controller: AbortController;
+}
+const inFlight = new Map<string, InFlightEntry>();
 
 // 后台空闲被回收后，本地大模型要重新加载；等待较久时提示一次，避免用户以为卡死。
 const SLOW_MODEL_HINT_DELAY = 3000;
@@ -77,16 +89,58 @@ export async function translateText(origin: string, context: string = document.t
   }
 
   const signal = options.signal ?? pageRequests.signal;
+  if (signal.aborted) throw new TranslationCancelledError();
+
+  const dedupeKey = keyOf(origin, service);
+  const attachWaiter = (entry: InFlightEntry): Promise<string> => {
+    return new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        entry.waiters--;
+        if (entry.waiters <= 0) {
+          if (inFlight.get(dedupeKey) === entry) inFlight.delete(dedupeKey);
+          entry.controller.abort();
+        }
+        reject(new TranslationCancelledError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      entry.promise.then(
+        value => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          resolve(value);
+        },
+        err => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        },
+      );
+    });
+  };
+
+  const existing = inFlight.get(dedupeKey);
+  if (existing) {
+    existing.waiters++;
+    return attachWaiter(existing);
+  }
+
   const target = config.to;
   const nativeSettings = servicesType.isNativeAI(service) ? {
     engine: chromeEngineOf(service), sources: [...config.sourceLanguages], to: config.to,
   } : undefined;
+  const controller = new AbortController();
+  const entry: InFlightEntry = { promise: null as unknown as Promise<string>, waiters: 1, controller };
 
-  // 使用队列处理翻译请求
-  return enqueueTranslation(async () => {
+  // 使用队列处理翻译请求；相同原文和配置快照的并发请求复用同一任务
+  entry.promise = enqueueTranslation(async () => {
     // 创建翻译任务
     const translationTask = async (retryCount: number = 0): Promise<string> => {
-      if (signal.aborted) throw new TranslationCancelledError();
+      if (controller.signal.aborted) throw new TranslationCancelledError();
       try {
         // 原生推理的计时与中止由后台负责，等待跨页面队列时不消耗推理时限。
         let result: string;
@@ -95,7 +149,7 @@ export async function translateText(origin: string, context: string = document.t
           const cancel = () => {
             void browser.runtime.sendMessage({ type: 'cancelChromeTranslation', requestId }).catch(() => {});
           };
-          signal.addEventListener('abort', cancel, { once: true });
+          controller.signal.addEventListener('abort', cancel, { once: true });
           const slowHint = nativeSettings.engine === 'prompt' ? setTimeout(showSlowModelHint, SLOW_MODEL_HINT_DELAY) : undefined;
           try {
             const response = await browser.runtime.sendMessage({ context, origin, requestId, timeout, chromeAI: nativeSettings } satisfies TranslateRequest) as ChromeTranslationResponse;
@@ -106,7 +160,7 @@ export async function translateText(origin: string, context: string = document.t
             result = response.result;
           } finally {
             clearTimeout(slowHint);
-            signal.removeEventListener('abort', cancel);
+            controller.signal.removeEventListener('abort', cancel);
           }
         } else {
           let timer: ReturnType<typeof setTimeout> | undefined;
@@ -120,7 +174,7 @@ export async function translateText(origin: string, context: string = document.t
           } finally { clearTimeout(timer); }
         }
 
-        if (signal.aborted) throw new TranslationCancelledError();
+        if (controller.signal.aborted) throw new TranslationCancelledError();
         // 如果翻译结果为空或与原文完全相同，直接返回原文
         if (!result || result === origin) {
           return origin;
@@ -134,7 +188,7 @@ export async function translateText(origin: string, context: string = document.t
 
         return result;
       } catch (error) {
-        if (signal.aborted) throw new TranslationCancelledError();
+        if (controller.signal.aborted) throw new TranslationCancelledError();
         // 处理错误，根据重试策略决定是否重试
         if (!nativeSettings && retryCount < maxRetries) {
           if (isDev) {
@@ -153,7 +207,12 @@ export async function translateText(origin: string, context: string = document.t
 
     // 开始执行翻译任务
     return translationTask();
-  }, signal);
+  }, controller.signal).finally(() => {
+    if (inFlight.get(dedupeKey) === entry) inFlight.delete(dedupeKey);
+  });
+
+  inFlight.set(dedupeKey, entry);
+  return attachWaiter(entry);
 }
 
 /**

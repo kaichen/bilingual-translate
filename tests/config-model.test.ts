@@ -87,4 +87,28 @@ describe("Config — 载入保留服务的配置", () => {
         expect(config.service).toBe(defaultOption.service);
         expect(JSON.stringify(config)).not.toContain("removed-secret");
     });
+
+    it("存储字段损坏为 null 或错误类型时不抛错并安全回退默认值", () => {
+        const broken = {
+            token: null,
+            model: "bad",
+            customModel: [],
+            proxy: null,
+            system_role: null,
+            user_role: 123,
+            autoTranslateDomains: null,
+            to: null,
+            service: null,
+        } as unknown as Partial<Config>;
+        const c = new Config(broken);
+        expect(c.token).toEqual({});
+        expect(c.model).toEqual({});
+        expect(c.customModel).toEqual({});
+        expect(c.proxy).toEqual({});
+        expect(c.system_role[services.deepseek]).toBe(defaultOption.system_role);
+        expect(c.user_role[services.deepseek]).toBe(defaultOption.user_role);
+        expect(c.autoTranslateDomains).toEqual([]);
+        expect(c.to).toBe(defaultOption.to);
+        expect(c.service).toBe(defaultOption.service);
+    });
 });

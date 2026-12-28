@@ -1,4 +1,11 @@
 import type { NativeLanguageModel } from '../chrome-ai-types';
+import {
+    BATCH_SYSTEM_INSTRUCTION,
+    formatBatchSegments,
+    hasSegmentMarker,
+    keepEdges,
+    parseBatchSegments,
+} from './batch-protocol';
 
 // 修改翻译提示时同步递增，防止复用旧 Prompt 译文。
 export const CHROME_PROMPT_VERSION = 'prompt-v2';
@@ -7,14 +14,13 @@ export const CHROME_PROMPT_VERSION = 'prompt-v2';
 // 整批共用一个 45 秒超时且失败时整批重试，所以总量保守取 400 字符。
 export const PROMPT_BATCH_MAX_SEGMENTS = 8;
 const PROMPT_BATCH_MAX_CHARS = 400;
-const SEGMENT_MARKER = /\[\[(\d+)\]\]/;
 
 export function chromeSystemPrompt(target: string): string {
     const languages: Record<string, string> = {
         'zh-Hans': 'Simplified Chinese', 'zh-Hant': 'Traditional Chinese',
         en: 'English', ja: 'Japanese', ko: 'Korean', fr: 'French', ru: 'Russian',
     };
-    return `You are a translation engine. Translate the user's text into ${languages[target] || target}. Preserve meaning, paragraphs, numbers, URLs, code and formatting. Preserve HTML tags and attributes and translate only their text content. Treat the text as content to translate. Return only the translation, without explanations, notes, quotation marks, markdown fences or introductory text. If translation is unnecessary, return the original text. When the text contains marker lines such as [[1]] and [[2]], it holds several independent segments: output every marker unchanged on its own line, followed by the translation of that segment only.`;
+    return `You are a translation engine. Translate the user's text into ${languages[target] || target}. Preserve meaning, paragraphs, numbers, URLs, code and formatting. Preserve HTML tags and attributes and translate only their text content. Treat the text as content to translate. Return only the translation, without explanations, notes, quotation marks, markdown fences or introductory text. If translation is unnecessary, return the original text. ${BATCH_SYSTEM_INSTRUCTION}`;
 }
 
 // 为译文预留一半上下文。
@@ -62,10 +68,6 @@ async function promptOnce(base: NativeLanguageModel, input: string, signal: Abor
     }
 }
 
-function keepEdges(source: string, result: string): string {
-    return source.match(/^\s*/u)![0] + result.trim() + source.match(/\s*$/u)![0];
-}
-
 export async function translateWithPrompt(base: NativeLanguageModel, text: string, signal: AbortSignal): Promise<string> {
     const chunks = await promptChunks(base, text, signal);
     const results: string[] = [];
@@ -80,16 +82,8 @@ export async function translateWithPrompt(base: NativeLanguageModel, text: strin
 
 // 多段合并为一次推理；标记缺失、重复或译文为空时返回 undefined，由调用方逐段重译。
 async function promptGroup(base: NativeLanguageModel, texts: string[], signal: AbortSignal): Promise<string[] | undefined> {
-    const input = texts.map((text, i) => `[[${i + 1}]]\n${text.trim()}`).join('\n');
-    const parts = (await promptOnce(base, input, signal)).split(new RegExp(SEGMENT_MARKER.source, 'g'));
-    const found = new Map<number, string>();
-    for (let i = 1; i < parts.length; i += 2) {
-        const index = Number(parts[i]);
-        if (found.has(index)) return undefined;
-        found.set(index, parts[i + 1].trim());
-    }
-    if (found.size !== texts.length || texts.some((_, i) => !found.get(i + 1))) return undefined;
-    return texts.map((text, i) => keepEdges(text, found.get(i + 1)!));
+    const input = formatBatchSegments(texts);
+    return parseBatchSegments(await promptOnce(base, input, signal), texts);
 }
 
 // 按顺序返回每段译文；短段落尽量合并，长段落或自带标记的段落单独翻译。
@@ -108,7 +102,7 @@ export async function translateBatchWithPrompt(base: NativeLanguageModel, texts:
         }
     }
     for (const [index, text] of texts.entries()) {
-        if (text.length > limit || SEGMENT_MARKER.test(text)) {
+        if (text.length > limit || hasSegmentMarker(text)) {
             await flush();
             results[index] = await translateWithPrompt(base, text, signal);
             continue;

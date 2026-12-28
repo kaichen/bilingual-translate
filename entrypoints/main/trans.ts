@@ -9,6 +9,7 @@ import {
     collectTranslationTargets,
     getTranslationTargetSourceKey,
     getTranslationTargetSourceText,
+    grabInlineActionTarget,
     grabTranslationTarget,
     isUntranslatedResult,
     insertTranslationNodeForTarget,
@@ -613,7 +614,12 @@ export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0)
         }
         if (!await checkConfig() || session !== generation) return;
         const target = grabTranslationTarget(point);
-        if (!target || skipNode(target.host)) return;
+        if (!target) {
+            const inlineTarget = grabInlineActionTarget(point);
+            if (inlineTarget && !skipNode(inlineTarget)) handleBtnTranslation(inlineTarget);
+            return;
+        }
+        if (skipNode(target.host)) return;
         if (target.kind === 'node-group' && isTargetProcessed(target)) {
             if (!delayTime) resetTranslatedTarget(target);
             return;

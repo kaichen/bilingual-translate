@@ -7,7 +7,7 @@ import {
     querySiteRuleNodes,
     selectSiteRuleNode
 } from "@/entrypoints/main/site-rules";
-import { handleBtnTranslation } from "@/entrypoints/main/trans";
+import { sanitizeTranslatedHtml } from "@/entrypoints/main/sanitize";
 
 // 直接翻译的标签集合（块级元素）
 const directSet = new Set([
@@ -425,9 +425,8 @@ export function grabNode(node: any): any {
     // 3. 直接翻译：块级元素
     if (directSet.has(curTag)) return applySiteRuleStyles(node, siteRule);
 
-    // 4. 按钮处理：特殊处理按钮内的文本
+    // 4. 按钮与非块级 div/label 的首行文本由悬停路径 grabInlineActionTarget 单独处理，grabNode 保持纯查询无副作用
     if (isButton(node, curTag)) {
-        handleButtonTranslation(node);
         return false;
     }
 
@@ -437,12 +436,34 @@ export function grabNode(node: any): any {
         return parent ? applySiteRuleStyles(parent, siteRule) : parent;
     }
 
-    // 6. 首行文本处理：处理 div 和 label 的首行文本
+    // 6. 首行文本处理：纯查询路径不触发翻译
     if (curTag === 'div' || curTag === 'label') {
-        return handleFirstLineText(node);
+        return false;
     }
 
     return false;
+}
+
+// 悬停路径的局部交互目标（按钮或 div/label 的首个非空直接文本节点），与纯查询的 grabNode 解耦。
+export function grabInlineActionTarget(node: any): HTMLElement | Text | null {
+    if (!node || isInTranslationUi(node)) return null;
+    const element = node instanceof Text ? node.parentElement : node instanceof Element ? node : null;
+    if (!element?.tagName) return null;
+    const curTag = element.tagName.toLowerCase();
+    if (shouldSkipNode(element, curTag)) return null;
+    const siteRule = getSiteRule(location.href);
+    const siteRuleResult = selectSiteRuleNode(element, siteRule);
+    if (siteRuleResult && typeof siteRuleResult === 'object' && 'skip' in siteRuleResult && siteRuleResult.skip === true) {
+        return null;
+    }
+    if (isButton(element, curTag)) {
+        return element.textContent?.trim() ? (element as HTMLElement) : null;
+    }
+    if (curTag === 'div' || curTag === 'label') {
+        const text = Array.from(element.childNodes).find(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
+        return text instanceof Text ? text : null;
+    }
+    return null;
 }
 
 // 检查是否应该跳过节点
@@ -715,14 +736,6 @@ function isButton(node: any, tag: string): boolean {
         (tag === 'span' && node.parentNode?.tagName.toLowerCase() === 'button');
 }
 
-// 处理按钮翻译
-function handleButtonTranslation(node: any): void {
-    // 1. 若文本非空，则调用 handleBtnTranslation 进行按钮文本翻译处理
-    if (node.textContent.trim()) {
-        handleBtnTranslation(node);
-    }
-}
-
 // 检查是否为内联元素
 function isInlineElement(node: any, tag: string): boolean {
     // 1. 判断是否在 inlineSet 中
@@ -739,13 +752,6 @@ function findTranslatableParent(node: any): any {
     // 2. 若父节点不可翻译，则返回当前节点
     const parentResult = grabNode(node.parentNode);
     return parentResult || node;
-}
-
-// 处理首行文本
-function handleFirstLineText(node: HTMLElement): boolean {
-    const text = Array.from(node.childNodes).find(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
-    if (text instanceof Text) handleBtnTranslation(text);
-    return false;
 }
 
 // 检测子元素中是否包含指定标签以外的元素
@@ -785,7 +791,7 @@ export function LLMStandardHTML(node: any) {
 }
 
 export function beautyHTML(text: string): string {
-    return replaceSensitiveWords(text);
+    return sanitizeTranslatedHtml(replaceSensitiveWords(text));
 }
 
 // 替换 svg 标签中的一些大小写敏感的词（html 不区分大小写，但 svg 标签区分大小写）

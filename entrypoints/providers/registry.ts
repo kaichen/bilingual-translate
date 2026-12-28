@@ -29,15 +29,15 @@ export interface Provider {
 export const PROVIDERS: Provider[] = [
     // 传统机器翻译
     {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
-    {name: services.google, kind: "machine", needs: ["proxy"], bilingualOnly: true},
+    {name: services.google, kind: "machine", needs: ["proxy"], bilingualOnly: true, batchSize: 15},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
 
     // 大模型翻译
-    {name: services.custom, kind: "ai", url: "https://localhost:11434/v1/chat/completions", models: ["gpt-5-nano", "gpt-5-mini", "gpt5", "gpt-4o", "gemma:7b", "llama2:7b", "mistral:7b", customModelString], needs: ["token", "model", "customUrl"]},
-    {name: services.deepseek, kind: "ai", url: "https://api.deepseek.com/chat/completions", models: ["deepseek-chat", "deepseek-reasoner", customModelString], needs: ["token", "model", "proxy"]},
-    {name: services.openrouter, kind: "ai", url: "https://openrouter.ai/api/v1/chat/completions", models: ["meta-llama/llama-3.1-8b-instruct", "google/gemini-2.0-flash-exp", "qwen/qwen-2-7b-instruct", "huggingfaceh4/zephyr-7b-beta", customModelString], needs: ["token", "model", "proxy"]},
+    {name: services.custom, kind: "ai", url: "https://localhost:11434/v1/chat/completions", models: ["gpt-5-nano", "gpt-5-mini", "gpt5", "gpt-4o", "gemma:7b", "llama2:7b", "mistral:7b", customModelString], needs: ["token", "model", "customUrl"], batchSize: 10},
+    {name: services.deepseek, kind: "ai", url: "https://api.deepseek.com/chat/completions", models: ["deepseek-chat", "deepseek-reasoner", customModelString], needs: ["token", "model", "proxy"], batchSize: 10},
+    {name: services.openrouter, kind: "ai", url: "https://openrouter.ai/api/v1/chat/completions", models: ["meta-llama/llama-3.1-8b-instruct", "google/gemini-2.0-flash-exp", "qwen/qwen-2-7b-instruct", "huggingfaceh4/zephyr-7b-beta", customModelString], needs: ["token", "model", "proxy"], batchSize: 10},
 ];
 
 const byName = new Map<string, Provider>(PROVIDERS.map((p) => [p.name, p]));

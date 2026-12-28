@@ -63,13 +63,22 @@ export class Config {
         this.inputBoxTranslationTrigger = 'disabled'; // 默认关闭输入框翻译
         this.inputBoxTranslationTarget = 'en'; // 默认翻译成英文
 
-        // 只载入现有配置字段，忽略已移除服务的专属设置。
+        // 只载入现有配置字段，忽略已移除服务的专属设置以及 null/undefined 损坏值。
         for (const key of Object.keys(this) as (keyof Config)[]) {
-            if (key in values) Object.assign(this, {[key]: values[key]});
+            const incoming = values[key];
+            if (incoming !== undefined && incoming !== null) Object.assign(this, {[key]: incoming});
         }
         for (const key of ['token', 'model', 'customModel', 'proxy', 'system_role', 'user_role'] as const) {
-            this[key] = Object.fromEntries(Object.entries(this[key]).filter(([service]) => providerOf(service)));
+            const map = this[key];
+            if (typeof map !== 'object' || map === null || Array.isArray(map)) {
+                this[key] = key === 'system_role' ? systemRoleFactory() : key === 'user_role' ? userRoleFactory() : {};
+                continue;
+            }
+            this[key] = Object.fromEntries(Object.entries(map).filter(([service]) => providerOf(service)));
         }
+        this.autoTranslateDomains = Array.isArray(this.autoTranslateDomains)
+            ? [...new Set(this.autoTranslateDomains.filter((d): d is string => typeof d === 'string' && d.trim().length > 0))]
+            : [];
         // 旧配置的单个源语言迁移为原文语言列表。
         const legacyFrom = (values as { from?: string }).from;
         if (!('sourceLanguages' in values) && legacyFrom && legacyFrom !== 'auto') this.sourceLanguages = [legacyFrom];

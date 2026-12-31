@@ -11,7 +11,7 @@
 `providers/registry.ts` 中的单一真相源：每个 Provider 一条记录，描述它的全部静态事实——
 
 ```ts
-{ name, kind: 'machine' | 'ai', url?, models?, needs: Need[], label }
+{ name, kind: 'machine' | 'ai', url?, models?, needs: Need[], bilingualOnly?, batchSize? }
 ```
 
 `servicesType`（能力集合与谓词）、`urls`、`models` 都是对 `PROVIDERS` 做一次 **派生（derived view）** 得到的，不再手工与之并列维护。新增 Provider = 往 `PROVIDERS` 加一条记录 + 往下拉 `options.services` 加一项展示。
@@ -24,44 +24,45 @@
 
 `token · model · proxy · customUrl · nativeAI`
 
-UI（`Main.tsx`）据 `needs` 决定显示哪些输入框；约定**勿在业务里硬编码服务名**，一律走 `needs`。
+服务设置根据 `needs` 决定显示哪些输入框。业务逻辑使用注册表提供的能力判断。
 
 `Config` 构造函数统一加载持久化与导入配置，忽略已移除服务的字段和映射；已移除的服务选择回到默认服务。
 
+## 配置与请求归属
+
+`config/store.ts` 由后台加载。设置页和弹窗通过 `savePreferences` 提交字段，后台按顺序验证、合并并写入。普通修改递增 `revision`。会影响翻译的修改还会更新 `routeId`。连接字段保留在设置页草稿里，点击「保存连接」后一起生效。读取失败时保留磁盘数据，暂停翻译。
+
+内容脚本只接收 `config/config.ts` 生成的页面偏好及校验结果。服务地址、令牌、模型、模板和完整站点列表留在扩展可信上下文。浏览器提供的标签、frame 和 document 标识确定请求归属。每次翻译同时带上用途、服务、`routeId` 和 `requestId`。
+
+`background.ts` 按用途校验服务。`providers/request.ts` 固定发出请求所需的参数，合批、拆批和重试使用同一份快照。排队期间配置变更会取消旧任务。页面撤销或移除段落时，`cancelTranslation` 只移除自己的订阅。合批的最后一个订阅退出后中止网络请求。
+
+## 翻译调度与缓存
+
+- `translate/translateApi.ts` 合并页面内的相同任务，`translate/translateQueue.ts` 调度待翻译段落。交互请求和当前字幕优先，等待越久优先级越高。
+- `providers/batch.ts` 在同一文档、用途和配置内合批。服务测试、输入框和当前字幕独立发送。谷歌最多 15 段，微软 30 段，云端 Chat 10 段。标记损坏时按段回退。
+- `providers/network.ts` 在所有标签之间共享 HTTP 并发额度。重试前先归还名额，遵守 `Retry-After`。每次网络操作最多重试两次。云端请求的总等待上限为 45 秒。微软认证过期时单独刷新令牌。
+- `translate/cache.ts` 在后台按页面来源隔离缓存。内存最多 256 条，IndexedDB 最多 2,000 条，24 小时过期。关闭缓存、无痕页面、草稿和服务测试跳过该缓存。清除前签发的写入凭证失效。仅主动清除时访问网站中的旧版缓存键。
+- `translate/cache-key.ts` 对接口、模板、模型、语言、协议版本和原文等影响结果的参数计算摘要。样式变化仅更新显示，不重译。
+
 ## 视频字幕服务
 
-YouTube / Substack 字幕只用机器翻译：`registry.ts` 的 `subtitleServiceOf(service)` 在当前服务是微软、谷歌、Chrome 本地翻译时原样返回，其余（自定义接口、DeepSeek、OpenRouter，以及实为本地大模型的 Chrome Gemma）改用微软。字幕以 `translateText(..., { service })` 指定服务：请求带上 `service`，后台按 `message.service ?? config.service` 分发（未注册的服务报错），缓存键与是否走 Chrome 原生请求也按实际使用的服务决定；页面队列的并发上限仍按 `config.service`。不传 `service` 的普通翻译行为不变。
+`providers/registry.ts` 的 `subtitleServiceOf` 允许微软、谷歌和 Chrome 本地翻译处理字幕。选择云端大模型或 Chrome Gemma 4 时，字幕使用微软翻译。
 
-字幕行不需要翻译（`shouldTranslateSubtitle` 为假）、译文为空或与原文相同、或翻译失败时记为无译文（`translation: null`，未译完是 `undefined`）：浮层隐藏译文行，只显示原文一行；配音在「朗读译文」模式下对这类行朗读原文（视频已静音，跳过会没声音），朗读语言按原文检测。
+`youtube-timedtext-hook.content.ts` 在页面主世界捕获字幕响应。`main/subtitles/bridge.ts` 只传递轨道标识和正文，接收端检查消息来源、地址和视频 ID。`main/youtube-subtitle.ts` 管理 YouTube 按钮和播放器事件，`main/subtitles/substack.ts` 按原生轨道、WebVTT、转录面板和可见字幕选择来源。
 
-## 分发接线（Dispatch）
+`main/subtitles/sources.ts` 解析字幕。`timeline.ts` 用起点和文字识别同一轨道内的行，重复响应沿用进行中的任务。优先处理覆盖当前时间的字幕，随后预读未来 75 秒内的内容。切换视频、轨道或翻译配置会使旧结果失效。`overlay.ts` 负责显示，等待时显示省略号，失败或没有译文时保留原文。关闭 CC、暂停、跳转或关闭配音时，`youtube-dub.ts` 停止朗读并恢复扩展改过的静音状态。
 
-`name → 翻译函数` 的绑定，住在 `providers/service.ts`。它 import 各 service 实现（进而 import `config`，带 storage 副作用），与纯数据的注册表**刻意分离**：注册表可测，dispatch 不污染其可测性。
+## 服务分发
 
-## chat-completion adapter
+`providers/service.ts` 将服务名绑定到翻译函数。`providers/llm/chat.ts` 复用 OpenAI 兼容请求，对各服务定制请求头和温度。`providers/llm/template.ts` 用回调插入原文和目标语言。Chat 批次使用 `[[n]]` 分段。微软、谷歌和 Chrome 内置服务各自实现协议。
 
-`providers/llm/chat.ts` 的 `chatCompletion(hooks, message)` 是一个深 adapter，拥有 fetch / 错误处理 / `contentPostHandler`。几乎所有 AI 大模型服务（OpenAI 兼容及其变体）经它统一分发，per-provider 变化点收敛为两段生命周期钩子：
+## 正文和站点规则
 
-- `onRequest(message) => { url, headers, body }`（可 async），缺省 `openaiRequest`（Bearer token + `proxy‖urls[name]` + `commonMsgTemplate`）
-- `onResponse(json) => string`，缺省取 `choices[0].message.content`
+`main/dom.ts` 将候选项归一为整块元素或同一父节点下的一组相邻节点。普通文章优先观察段落与标题，在可见时提取内容。混排列表、引用和评论仍按整个容器分组。`main/trans.ts` 跟踪可见性、原文变化、移除和还原。X 的时间线根、展开和路由处理在 `main/site-rules/x-timeline.ts`。
 
-`chatServices` 集中登记自定义接口、DeepSeek、OpenRouter。微软、谷歌与 Chrome 内置翻译使用独立实现。
+`main/site-rules/index.ts` 注册每个站点的 `SiteRule`。数组形式的 `selector` 用首项批量扫描，悬停时依次向上查找。用 `ignoreSelector` 排除区域，`rootsSelector` 限制范围，`segmentSelector` 拆分容器。`autoScan: false` 关闭通用遍历。`skipNode` 补充单节点判定。`expand` 指定显示对照译文时需要解除截断的层级。扫描期间不写样式。
 
-## 站点规则注册表（Site Rule / Site-Rule Registry）
-
-`main/site-rules/` 是站点适配的单一真相源。`index.ts` 持有引擎与注册表 `siteRules`，每个站点一条 `SiteRule`，描述「这站翻什么、跳过什么、怎么回填」——
-
-```ts
-{ pattern, roots?, segment?, ignore?, autoScan?, selector?, skipNode?, replace?, styles… }
-```
-
-- `selector: string | string[]` —— **按序匹配**：每项可为逗号串（任一最近祖先），项间先到先得。约定 **首项是全局批量扫描选择器，整个数组是 hover 单节点上卷链**（吸收了旧 `selectCompatFn` 的 `findMatchingElement` 链）。
-- `skipNode?(node) => boolean` —— 命令式跳过逃生舱，表达 CSS `ignoreSelector` 表达不了的启发式（Twitter 类名前缀、GitHub 路径/标签、YouTube 控制区…）。**仅在 `selectSiteRuleNode` 单节点路径生效**，全局 `querySiteRuleNodes` 不调它（沿用迁移前「全局批量 / hover 单点」的分工）。
-- `replace?(node, text)` —— 译文回填逃生舱（如 YouTube 保留 `yt-formatted-string` 的链接结构），挂在 `trans.ts` 的回填环节。
-
-`grabNode`（hover/TreeWalker）与 `querySiteRuleNodes`（全局扫描）共用同一条 rule，分发**单路**：`skipNode`/`ignore` 判跳过 → `select[]` 按序上卷 → 注入样式。新增站点 = 加一个 `xxx.ts` 文件导出 `xxxRule`、在 `index.ts` 注册；只有 CSS 选择器表达不了的，才用 `skipNode`/`replace` 钩子。每个站点的规则与逃生舱各住一文件（`github`/`youtube`/`x`/`reddit`/`hacker-news`/`stackoverflow`/`medium`），`shared.ts` 放跨站点共用的 `isSpecialContent`/`debugLog`。
-
-> 与 Provider 注册表同构：站点适配从「一域名一命令式函数 + 一份并行 selector 数据」收敛为「一条数据记录 + 必要时的逃生舱钩子」。`site-rules/` 不 import `config`，可在 vitest 下直接测（见 `tests/site-rules.test.ts` 黄金快照）。
+`main/segments.ts` 只提交可译正文与编号。成对的 `⟦1⟧…⟦/1⟧` 对应原内联节点，单编号保留代码或控件的位置。长段落按句末、空白和字符边界拆分。仅译文模式先校验编号和嵌套，再复用原节点。结构损坏或返回 HTML 时保留原文，用纯文本显示对照。还原时只撤销仍属于本次写入的改动。
 
 ## 原文语言（sourceLanguages）
 
@@ -69,7 +70,7 @@ YouTube / Substack 字幕只用机器翻译：`registry.ts` 的 `subtitleService
 
 ## 语言检测
 
-页面侧只有一个语言闸：`utils/common.ts` 的 `shouldSkipTranslation`（业务代码经 `translateApi.ts` 的 `shouldSkipByLanguage` 调用）。没有文字、已是目标语言、或**确定**不在原文语言列表内的文本跳过；判断不出语言时放行。`trans.ts` 在插入 spinner 前对 `textContent` 判断一次，随后以 `skipLanguageCheck` 调 `translateText`，不对 HTML 原文重复检测。视频字幕不走这道闸（字幕行几乎都很短，按页面语言判断会变成按 YouTube 界面语言判断）：YouTube 字幕用 `subtitleLanguageFromUrl` 从 timedtext 地址取字幕轨语言（自动翻译时取 `tlang`，否则 `lang`），经 `shouldTranslateSubtitle` 判断——已是目标语言、或勾选了原文语言而字幕语言不在其中则不翻译，其余以 `skipLanguageCheck` 调 `translateText`，拿不到语言就直接翻译；Substack 字幕拿不到语言，直接 `skipLanguageCheck` 翻译。
+页面侧只有一个语言闸：`utils/common.ts` 的 `shouldSkipTranslation`（业务代码经 `translateApi.ts` 的 `shouldSkipByLanguage` 调用）。没有文字、已是目标语言、或**确定**不在原文语言列表内的文本跳过；判断不出语言时放行。`trans.ts` 在插入加载提示前对可译正文判断一次，然后以 `skipLanguageCheck` 调用 `translateText`。视频字幕不走这道闸（字幕行几乎都很短，按页面语言判断会变成按 YouTube 界面语言判断）：YouTube 字幕用 `subtitleLanguageFromUrl` 从 timedtext 地址取字幕轨语言（自动翻译时取 `tlang`，否则 `lang`），经 `shouldTranslateSubtitle` 判断——已是目标语言、或勾选了原文语言而字幕语言不在其中则不翻译，其余以 `skipLanguageCheck` 调 `translateText`，拿不到语言就直接翻译；Substack 字幕拿不到语言，直接 `skipLanguageCheck` 翻译。
 
 `detectTextLanguage(text, pageLanguage)` 返回 `{ language, certain }`，顺序：先看文字种类（假名→日语，韩文→韩语，纯汉字→日语页面按日语、其余按中文，中日韩文字按 3 倍权重压过夹杂的拉丁字母，持平算中日韩），这些结果确定；拉丁/西里尔字母满 60 字符才用 franc（结果确定），否则跟随页面语言（非拉丁语页面里的短拉丁文本按英语，短西里尔文本默认俄语），这类结果**不确定**；阿拉伯、泰、希腊、天城文等其他文字占多数时不论长短都用 franc，认不出就当未知，绝不取页面语言。不确定的结果只用来判断「已是目标语言」，不用来把文本排除出原文语言列表。页面语言以函数传入，只有纯汉字、短拉丁/西里尔文本这几个分支才求值。`getPageLanguage` 用 `collectPageSample` 递归 `childNodes` 从 `main, article` 或 body 收集前 2000 字符（不用 `innerText`，免得强制布局；跳过 script/style/noscript、`[hidden]`、本扩展注入的译文/加载/重试/提示元素和单语模式下已换成译文的 `[data-bt-translated]` 节点，双语模式的原文节点保留），不足 200 字符时用 `html lang` / meta 声明。结果按地址缓存：样本不足 2 秒过期、样本足够 10 秒过期，地址变了立即重算。
 
@@ -85,4 +86,4 @@ Gemma 4 模型由 Chrome 的实验配置和组件分发管理，扩展不传模�
 
 大模型会话必须带 `samplingMode: 'most-predictable'`，否则 Chrome 154 的 Gemma 4 直接返回 unavailable。页面一次放行最多 8 个大模型请求，后台把排队中同配置的短段落用 `[[n]]` 标记合并成一次推理（`translateBatchWithPrompt`）；标记缺失或重复时逐段重译。短文本按每字符 2 个 token 粗估，不调用 `measureContextUsage`。
 
-原生翻译请求携带配置快照、requestId 和推理超时；后台通过 AbortSignal 处理超时，`cancelChromeTranslation` 按发送页面隔离取消。确定性的模型/语言状态不会走网络重试。缓存包含引擎、原文语言列表和 Prompt 模板版本，防止读到旧原生译文。
+原生翻译请求携带配置快照、requestId 和推理超时；后台通过 AbortSignal 处理超时，`cancelTranslation` 按发送文档隔离取消。确定性的模型/语言状态不会走网络重试。缓存包含引擎、原文语言列表和 Prompt 模板版本，防止读到旧原生译文。

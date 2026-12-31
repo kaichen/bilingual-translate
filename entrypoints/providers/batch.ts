@@ -78,7 +78,7 @@ export function batchProvider(options: {
             reject(error) { signal.removeEventListener('abort', cancel); reject(error); },
         };
         signal.addEventListener('abort', cancel, { once: true });
-        if (task.purpose === 'test' || task.purpose === 'input' || origin.length > options.chars || options.single?.(origin)) {
+        if (task.purpose === 'test' || task.purpose === 'input' || task.priority === 'current' || origin.length > options.chars || options.single?.(origin)) {
             void send([item]);
             return;
         }

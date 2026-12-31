@@ -58,11 +58,12 @@ export function estimateDubRate(text: string, durMs: number): number {
 // 由字幕运行时在 activeCue 变化处调用；同一条 cue 重复调用不重复发声。
 // 不打断正在朗读的上一条（speechSynthesis 原生排队）；积压超过 1 条时丢弃新 cue 防漂移。
 export function syncDub(cue: DubCue, video: HTMLVideoElement) {
-    if (!config.youtubeDubbing) {
+    if (!config.youtubeDubbing || video.paused || video.seeking || video.ended) {
         cancelDub();
         return;
     }
-    if (video.paused || !('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) return;
+    if (mutedVideo && mutedVideo !== video) cancelDub();
 
     // 无译文的行（不需要翻译或翻译失败）朗读原文：视频已静音，跳过会让这一行没有声音
     const useOrigin = config.youtubeDubbingSource === 'origin' || cue.translation === null;
@@ -73,8 +74,7 @@ export function syncDub(cue: DubCue, video: HTMLVideoElement) {
     if (key === lastSpokenKey) return;
     lastSpokenKey = key;
 
-    muteVideo(video);
-    // ponytail: 落后即丢弃整条 cue 追进度，不做压缩语速追赶
+    // 不为丢弃的字幕静音，也不取消页面已经排队的朗读。
     if (speechSynthesis.pending) return;
 
     const lang = useOrigin ? dubOriginLang(text) : config.to;
@@ -83,11 +83,20 @@ export function syncDub(cue: DubCue, video: HTMLVideoElement) {
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang ?? dubLangTag(lang);
     utterance.rate = estimateDubRate(text, cue.durMs);
-    utterance.onend = utterance.onerror = () => {
+    function finish(failed: boolean) {
+        if (!utteranceRefs.includes(utterance)) return;
         utteranceRefs = utteranceRefs.filter(ref => ref !== utterance);
-    };
+        if (failed && !utteranceRefs.length) restoreMute();
+    }
+    utterance.onend = () => finish(false);
+    utterance.onerror = () => finish(true);
     utteranceRefs.push(utterance);
-    speechSynthesis.speak(utterance);
+    muteVideo(video);
+    try {
+        speechSynthesis.speak(utterance);
+    } catch {
+        finish(true);
+    }
 }
 
 // 暂停/跳转/关 CC/换视频/关开关时调用；重置 key 使恢复播放后当前 cue 从头重读
@@ -95,9 +104,10 @@ export function cancelDub() {
     if (!lastSpokenKey && !utteranceRefs.length && !mutedVideo) return;
 
     lastSpokenKey = '';
+    const speaking = utteranceRefs.length > 0;
     utteranceRefs = [];
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
     restoreMute();
+    if (speaking && 'speechSynthesis' in window) speechSynthesis.cancel();
 }
 
 function muteVideo(video: HTMLVideoElement) {
@@ -110,6 +120,7 @@ function muteVideo(video: HTMLVideoElement) {
 }
 
 function restoreMute() {
-    if (mutedVideo?.isConnected) mutedVideo.muted = originalMuted;
+    // 被播放器移除的旧 video 仍可能复用。用户已经手动取消静音时保留新值。
+    if (mutedVideo?.muted) mutedVideo.muted = originalMuted;
     mutedVideo = null;
 }

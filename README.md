@@ -18,7 +18,7 @@
 
 ## 两种阅读方式
 
-读技术文档时，用「双语对照」逐段核对原文。读长文章时，切换到「仅译文」让段落更紧凑。想回看原文，点击「显示原文」即可。
+读技术文档时，用「双语对照」逐段核对原文。读长文章时，切换到「仅译文」让段落更紧凑。扩展保留原链接和代码。服务返回的格式标记不完整时，这一段会自动显示原文和纯文本译文。想回看原文，点击「显示原文」即可。
 
 ![仅译文模式下，同一篇文章只显示中文，右侧弹窗可以切回双语对照或显示原文](docs/screenshots/single.png)
 
@@ -53,6 +53,17 @@ pnpm build
 
 构建结果位于 `.output/chrome-mv3`，可在浏览器扩展管理页面中以开发者模式加载。
 
+使用 Node.js 26、项目指定的 pnpm 和已安装的 Chrome 运行回归检查。浏览器测试使用临时配置、本地网页样本和模拟翻译响应，无需服务令牌。
+
+```bash
+pnpm run compile
+pnpm run test
+pnpm run build
+pnpm run test:browser
+```
+
+推送到 `main` 或提交 PR 会运行上述检查。只有版本标签触发打包。
+
 ### 构建 ZIP 和 CRX
 
 在待发布的提交上执行以下命令。脚本按本机日期生成 `yyyy.MMDD.序号`，取本地和 origin 当天最大序号加一，每天从 1 开始。
@@ -66,7 +77,7 @@ tag=$(bash scripts/next-tag.sh) && git tag "$tag" && git push origin "refs/tags/
 - `bilingual-translate-<tag>.zip` 用于上传 Chrome Web Store，也可解压后在开发者模式加载。
 - `bilingual-translate-<tag>.crx` 用于独立分发。
 
-工作流使用仓库 Actions Secret `CRX_PRIVATE_KEY` 中的 RSA 私钥签名。未配置时，每次构建都会生成临时密钥，扩展 ID 也会随之变化。
+工作流使用 Actions Secret `CRX_PRIVATE_KEY` 签名，随后校验 CRX3 签名、扩展 ID、版本和包内文件。本仓库的正式 CRX 沿用 `lkifpnapplbhhfkiaaojomeofjbmlgji`，其他分发渠道可通过 Actions 变量 `CRX_EXTENSION_ID` 指定预期值。未配置私钥时，工作流生成临时密钥，产物标记为 `-test.crx`，扩展 ID 会变化。
 
 ## 参考
 

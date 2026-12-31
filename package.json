@@ -9,6 +9,7 @@
     "build": "wxt build",
     "zip": "wxt zip",
     "test": "vitest run",
+    "test:browser": "node scripts/test-extension.mjs",
     "compile": "tsc --noEmit",
     "postinstall": "wxt prepare"
   },
@@ -23,6 +24,7 @@
     "@types/webextension-polyfill": "^0.12.1",
     "@wxt-dev/webextension-polyfill": "^1.0.0",
     "happy-dom": "15.11.7",
+    "playwright-core": "1.66.1",
     "typescript": "^5.7.3",
     "vite": "^5.4.19",
     "vitest": "2.1.9",

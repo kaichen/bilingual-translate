@@ -96,4 +96,39 @@ describe("syncDub", () => {
     expect(speak.mock.calls[0][0].text).toBe("The quick brown fox jumps over the lazy dog near the river bank");
     expect(speak.mock.calls[0][0].lang).toBe("en");
   });
+
+  const cue = { startMs: 0, durMs: 2000, text: "Hello", translation: "你好" };
+
+  it.each([true, false])("原静音状态为 %s 时关闭配音，已移除的视频也能正确还原", muted => {
+    const video = setup();
+    video.muted = muted;
+    syncDub(cue, video);
+    expect(video.muted).toBe(true);
+    cancelDub();
+    expect(video.muted).toBe(muted);
+  });
+
+  it("用户中途取消静音，退出配音不会改回旧值", () => {
+    const video = setup();
+    video.muted = true;
+    syncDub(cue, video);
+    video.muted = false;
+    cancelDub();
+    expect(video.muted).toBe(false);
+  });
+
+  it("语音引擎异常或队列已满时不吞掉原声", () => {
+    const video = setup();
+    speak.mockImplementationOnce(() => { throw new Error('unavailable'); });
+    syncDub(cue, video);
+    expect(video.muted).toBe(false);
+    syncDub({ ...cue, startMs: 2000 }, video);
+    speak.mock.calls[1][0].onerror();
+    expect(video.muted).toBe(false);
+    Object.assign(speechSynthesis, { pending: true });
+    syncDub({ ...cue, startMs: 4000 }, video);
+    expect(video.muted).toBe(false);
+    cancelDub();
+    expect(speechSynthesis.cancel).not.toHaveBeenCalled();
+  });
 });

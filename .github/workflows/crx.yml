@@ -1,7 +1,9 @@
 name: Build ZIP and CRX
 
 on:
+  pull_request:
   push:
+    branches: [main]
     tags: ['[0-9][0-9][0-9][0-9].[0-9][0-9][0-9][0-9].[0-9]+']
 
 permissions:
@@ -12,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -23,33 +25,51 @@ jobs:
           package-manager-cache: false
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
+      - run: pnpm run compile
+      - run: pnpm run test
       - run: pnpm run build
+      - run: pnpm run test:browser
       - name: 打包 Chrome Web Store ZIP
+        if: env.RELEASE_TAG != ''
         working-directory: .output/chrome-mv3
         run: zip -qr "$GITHUB_WORKSPACE/bilingual-translate-$RELEASE_TAG.zip" .
-      - name: 签名打包 CRX
+      - name: 签名并核对 CRX 与 ZIP
+        id: pack
+        if: env.RELEASE_TAG != ''
         env:
+          EXPECTED_ID: ${{ vars.CRX_EXTENSION_ID }}
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
         run: |
           key="$RUNNER_TEMP/extension.pem"
           trap 'rm -f "$key"' EXIT
           umask 077
+          crx="bilingual-translate-$RELEASE_TAG.crx"
           if [[ -n "$CRX_PRIVATE_KEY" ]]; then
+            if [[ "$GITHUB_REPOSITORY" == "kaichen/bilingual-translate" && -z "$EXPECTED_ID" ]]; then
+              EXPECTED_ID="lkifpnapplbhhfkiaaojomeofjbmlgji"
+            fi
             printf '%s\n' "$CRX_PRIVATE_KEY" > "$key"
           else
             echo "::warning::未配置 CRX_PRIVATE_KEY，本次构建使用临时密钥，扩展 ID 会变化"
+            crx="bilingual-translate-$RELEASE_TAG-test.crx"
+            EXPECTED_ID=""
             openssl genrsa -out "$key" 2048
           fi
           unset CRX_PRIVATE_KEY
           google-chrome --headless --pack-extension="$PWD/.output/chrome-mv3" --pack-extension-key="$key"
-          mv .output/chrome-mv3.crx "bilingual-translate-$RELEASE_TAG.crx"
+          mv .output/chrome-mv3.crx "$crx"
+          python3 scripts/verify-packages.py "$RELEASE_TAG" "bilingual-translate-$RELEASE_TAG.zip" "$crx" \
+            --directory .output/chrome-mv3 --expected-id "$EXPECTED_ID"
+          echo "crx=$crx" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
+        if: env.RELEASE_TAG != ''
         with:
           path: bilingual-translate-${{ github.ref_name }}.zip
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
+        if: env.RELEASE_TAG != ''
         with:
-          path: bilingual-translate-${{ github.ref_name }}.crx
+          path: ${{ steps.pack.outputs.crx }}
           archive: false
           if-no-files-found: error

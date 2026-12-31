@@ -13,20 +13,20 @@ vi.mock("@/entrypoints/translate/translateApi", () => ({
 
 import {
   extractSubstackVttUrl,
-  findActiveYouTubeCue,
-  isSubstackPage,
   isSubstackSubtitleEnabled,
   normalizeSubtitleText,
   parseSubtitleTimestampMs,
   parseWebVttCues,
   parseYouTubeJson3Cues,
-  renderSubtitleTranslation,
   shouldTranslateSubtitle,
   subtitleLanguageFromUrl,
   subtitleTranslationOf,
   transcriptRowsToSubtitleCues,
   textTrackCuesToSubtitleCues,
-} from "../entrypoints/main/youtube-subtitle";
+} from "../entrypoints/main/subtitles/sources";
+import { isSubstackPage } from "../entrypoints/main/subtitles/substack";
+import { renderSubtitleTranslation } from "../entrypoints/main/subtitles/overlay";
+import { findActiveCue as findActiveYouTubeCue } from "../entrypoints/main/subtitles/timeline";
 
 describe("YouTube subtitle json3 parsing", () => {
   it("normalizes subtitle text from timedtext or visible caption DOM", () => {

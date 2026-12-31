@@ -56,10 +56,10 @@ export default function Data({ config, save }: Preferences) {
   return <>
     <section>
       <h2>翻译缓存</h2>
-      <Row label="在网站本地缓存译文" description="缓存包含原文和译文，当前网站的脚本也能读取。关闭后停止读写，已有缓存会保留到下次清理。">
-        <Switch label="在网站本地缓存译文" checked={config.useCache} onChange={useCache => save({ useCache })} />
+      <Row label="在扩展内缓存译文" description="按网站来源隔离，译文最多复用 24 小时。关闭后停止读写。输入框、服务测试和无痕页面不使用此缓存。">
+        <Switch label="在扩展内缓存译文" checked={config.useCache} onChange={useCache => save({ useCache })} />
       </Row>
-      <p>要主动清理，打开目标网站，点击扩展弹窗底部的「清除本站缓存」。</p>
+      <p>打开目标网站，点击弹窗底部的「清除本站缓存」，也会清除旧版本留在该网站的缓存。</p>
       <p>累计翻译请求 <strong>{(config.count + count).toLocaleString()}</strong> 次</p>
     </section>
     <section>

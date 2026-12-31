@@ -1,3 +1,5 @@
+import type { Config } from '../config/model';
+import type { PagePreferences } from '../config/config';
 import type { ChromeAISettings } from '../providers/chrome-ai-types';
 
 // content / background / popup 之间的消息契约（可辨识联合，type 为判别字段）。
@@ -5,6 +7,9 @@ import type { ChromeAISettings } from '../providers/chrome-ai-types';
 
 // —— 发往 background 的指令消息 ——
 export type BackgroundMessage =
+    | { type: 'getPagePreferences' }
+    | { type: 'savePreferences'; patch: Partial<Config>; expectedRoute?: string }
+    | { type: 'clearSiteCache' }
     | { type: 'getChromeAIStatus'; settings: ChromeAISettings }
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
     | { type: 'cancelTranslation'; requestId: string }
@@ -13,6 +18,7 @@ export type BackgroundMessage =
 
 // —— 发往 content 的指令消息 ——
 export type ContentMessage =
+    | { type: 'pagePreferences'; settings: PagePreferences }
     | { type: 'contextMenuTranslate'; action: 'fullPage' | 'restore' | 'retry' }
     | { type: 'getPageState' }
     | { type: 'getPageDomain' }
@@ -32,6 +38,7 @@ export interface TranslateRequest {
     requestId: string;
     timeout?: number;
     priority?: RequestPriority;
+    useCache?: boolean;
 }
 
 // —— 响应 ——

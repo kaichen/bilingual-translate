@@ -6,16 +6,12 @@
 import { enqueueTranslation, configureQueue } from './translateQueue';
 import browser from 'webextension-polyfill';
 import { config } from '../config/config';
-import { cache, keyOf } from './cache';
 import { shouldSkipTranslation } from '../utils/common';
 import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
 import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
 import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
-
-// 调试相关
-const isDev = process.env.NODE_ENV === 'development';
 
 // 把并发上限的实时读取注入翻译队列（队列本身不 import config，保持可单测）
 // 原生翻译逐段串行；大模型或支持微批处理的服务放行一批，由后台合并请求。
@@ -77,21 +73,10 @@ export async function translateText(origin: string, _context: string = '', optio
     return origin;
   }
 
-  // 检查缓存
-  if (useCache) {
-    const cachedResult = cache.localGet(origin, service);
-    if (cachedResult) {
-      if (isDev) {
-        console.log('[翻译API] 命中缓存，直接返回缓存结果');
-      }
-      return cachedResult;
-    }
-  }
-
   const signal = options.signal ?? pageRequests.signal;
   if (signal.aborted) throw new TranslationCancelledError();
 
-  const dedupeKey = JSON.stringify([routeId, purpose, keyOf(origin, service)]);
+  const dedupeKey = JSON.stringify([routeId, purpose, service, config.to, useCache, origin]);
   const attachWaiter = (entry: InFlightEntry): Promise<string> => {
     return new Promise<string>((resolve, reject) => {
       let settled = false;
@@ -129,7 +114,6 @@ export async function translateText(origin: string, _context: string = '', optio
     return attachWaiter(existing);
   }
 
-  const target = config.to;
   const promptModel = servicesType.isNativeAI(service) && chromeEngineOf(service) === 'prompt';
   const controller = new AbortController();
   const entry: InFlightEntry = { promise: null as unknown as Promise<string>, waiters: 1, controller };
@@ -146,16 +130,12 @@ export async function translateText(origin: string, _context: string = '', optio
     try {
       if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
       const response = await browser.runtime.sendMessage({
-        type: 'translate', origin, service, purpose, routeId, requestId, timeout, priority: options.priority,
+        type: 'translate', origin, service, purpose, routeId, requestId, timeout, priority: options.priority, useCache,
       } satisfies TranslateRequest) as TranslationResponse;
       if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
       if (!response.success) throw new Error(response.error);
-      const result = response.result;
-      if (!result || result === origin) return origin;
-      if (useCache && routeId === config.routeId && target === config.to && currentService() === service) {
-        cache.localSet(origin, result, service);
-      }
-      return result;
+      if (config.routeId !== routeId || currentService() !== service) throw new TranslationCancelledError();
+      return response.result || origin;
     } finally {
       clearTimeout(slowHint);
       signal.removeEventListener('abort', cancel);

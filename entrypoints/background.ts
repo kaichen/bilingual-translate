@@ -1,5 +1,10 @@
 import {_service} from "@/entrypoints/providers/service";
-import {config, configReady, configAvailable} from "@/entrypoints/config/config";
+import { config, configReady, configAvailable, savePreferences } from './config/store';
+import { pagePreferences } from './config/config';
+import { cache } from './translate/cache';
+import { buildKey } from './translate/cache-key';
+import { getDomainKey } from './utils/domain';
+import type { ContentMessage } from './utils/messages';
 import {CONTEXT_MENU_IDS} from "@/entrypoints/utils/constant";
 import {type BackgroundMessage, type TranslateRequest, type PageState} from "@/entrypoints/utils/messages";
 import { services } from './config/option';
@@ -14,7 +19,22 @@ import { chromeAI } from '@/entrypoints/providers/translate/chrome-builtin-ai';
 // 由浏览器提供的文档身份隔离请求。消息中的字段不能指定其他文档。
 const requests = new Map<string, AbortController>();
 
-async function translate(message: TranslateRequest, owner: string): Promise<TranslationResponse> {
+function pageOrigin(sender: chrome.runtime.MessageSender) {
+    if (sender.tab?.incognito || !sender.url) return;
+    const url = new URL(sender.url);
+    return ['https:', 'http:'].includes(url.protocol) ? url.origin : undefined;
+}
+
+async function notifyPages() {
+    const settings = pagePreferences(config, configAvailable);
+    const tabs: chrome.tabs.Tab[] = await browser.tabs.query({});
+    await Promise.all(tabs.map(tab => {
+        if (tab.id == null || tab.discarded) return;
+        return browser.tabs.sendMessage(tab.id, { type: 'pagePreferences', settings } satisfies ContentMessage).catch(() => {});
+    }));
+}
+
+async function translate(message: TranslateRequest, owner: string, site?: string): Promise<TranslationResponse> {
     const { purpose, origin, service, routeId, requestId, timeout } = message;
     if (!configAvailable) return { success: false, error: '无法读取翻译设置' };
     if (!['page', 'subtitle', 'test', 'input'].includes(purpose) || typeof origin !== 'string' || !origin.trim()
@@ -43,10 +63,19 @@ async function translate(message: TranslateRequest, owner: string): Promise<Tran
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
         const task = providerTask(config, service, origin, owner, purpose, controller.signal, native ? timeout : budget, priority);
+        const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
+            ? cache.ticket(site, buildKey(origin, { ...config, service })) : undefined;
+        if (ticket) {
+            const cached = await cache.get(ticket);
+            controller.signal.throwIfAborted();
+            task.check();
+            if (cached && config.useCache) return { success: true, result: cached };
+        }
         if (purpose !== 'input') recordRequest();
         const result = await _service[service](task);
         controller.signal.throwIfAborted();
         task.check();
+        if (ticket && config.useCache && result !== origin) await cache.put(ticket, result);
         return { success: true, result };
     } catch (error) {
         const reason = controller.signal.reason ?? error;
@@ -156,8 +185,24 @@ export default defineBackground({
             const owner = `${sender.tab?.id ?? 'popup'}:${sender.frameId ?? 0}:${sender.documentId ?? ''}`;
             try {
                 switch (message.type) {
+                    case 'getPagePreferences': {
+                        const site = sender.url && getDomainKey(sender.url);
+                        return pagePreferences(config, configAvailable, config.autoTranslate ||
+                            Boolean(site && config.autoTranslateDomains.includes(site)));
+                    }
+                    case 'savePreferences': {
+                        if (!sender.url?.startsWith(browser.runtime.getURL(''))) throw new Error('设置只能由扩展页面修改');
+                        const saved = await savePreferences(message.patch, message.expectedRoute);
+                        await notifyPages().catch(() => {});
+                        return { success: true, config: saved };
+                    }
+                    case 'clearSiteCache': {
+                        const site = pageOrigin(sender);
+                        if (site) await cache.clear(site);
+                        return { success: true };
+                    }
                     case 'translate':
-                        return await translate(message, owner);
+                        return await translate(message, owner, pageOrigin(sender));
                     case 'cancelTranslation':
                         requests.get(`${owner}:${message.requestId}`)?.abort(new Error('翻译已取消'));
                         return { success: true };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKey, CACHE_PREFIX, hashText, type CacheKeyParams } from "../entrypoints/translate/cache-key";
+import { buildKey, CACHE_PREFIX, type CacheKeyParams } from "../entrypoints/translate/cache-key";
 import { customModelString, services } from "../entrypoints/config/option";
 import { CHROME_PROMPT_VERSION } from "../entrypoints/providers/llm/chrome-prompt";
 
@@ -12,14 +12,16 @@ const base: CacheKeyParams = {
 };
 
 describe("buildKey — 纯缓存 key 拼接", () => {
-  it("普通模型：前缀_v2_服务_模型_原文语言_目标语言_哈希", () => {
-    expect(buildKey("hello", base)).toBe(`${CACHE_PREFIX}_v2_${services.deepseek}_deepseek-chat_auto_zh-Hans_${hashText("hello")}`);
-    expect(buildKey("hello", { ...base, sourceLanguages: ["ja", "en"] })).toBe(`${CACHE_PREFIX}_v2_${services.deepseek}_deepseek-chat_en,ja_zh-Hans_${hashText("hello")}`);
-  });
-
-  it("选择自定义模型时取 customModel", () => {
-    const c: CacheKeyParams = { ...base, model: { [services.deepseek]: customModelString } };
-    expect(buildKey("hello", c)).toBe(`${CACHE_PREFIX}_v2_${services.deepseek}_my-model_auto_zh-Hans_${hashText("hello")}`);
+  it('接口、模板和自定义模型改变时失效，持久键不包含接口参数或原文', () => {
+    const c = { ...base, service: services.custom, model: { custom: customModelString },
+      customModel: { custom: 'local-model' }, custom: 'https://test.invalid/v1?private=42' };
+    const key = buildKey('sensitive content', c);
+    expect(key).not.toMatch(/sensitive|private|local-model/);
+    for (const patch of [
+      { custom: 'https://other.invalid' }, { customModel: { custom: 'another' } },
+      { user_role: { custom: 'A {{origin}}' } }, { system_role: { custom: 'B' } },
+    ]) expect(buildKey('sensitive content', { ...c, ...patch })).not.toEqual(key);
+    expect(buildKey('hi', base)).not.toBe(buildKey('hi', { ...base, proxy: { deepseek: 'https://other.invalid' } }));
   });
 
   it("纯视觉样式 style 变更不影响缓存 key；目标语言或服务不同 → key 不同", () => {
@@ -46,7 +48,7 @@ describe("buildKey — 纯缓存 key 拼接", () => {
     expect(key(["ja", "en"])).toBe(key(["en", "ja"]));
   });
 
-  it("key 以 CACHE_PREFIX 起始（保证 cache.clean 能识别）", () => {
+  it("新版本使用独立的缓存键空间", () => {
     expect(buildKey("hi", base).startsWith(CACHE_PREFIX)).toBe(true);
   });
 });

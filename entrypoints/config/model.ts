@@ -8,6 +8,7 @@ interface IMapping {
 export class Config {
     // 只在影响外发的字段变动时更新。消息传版本，不传凭据。
     routeId = 'initial';
+    revision = 0;
     on: boolean; // 是否开启
     autoTranslate: boolean; // 是否即时翻译（全局）
     autoTranslateDomains: string[]; // 始终自动翻译的站点 key 列表（getDomainKey）
@@ -76,8 +77,10 @@ export class Config {
                 this[key] = key === 'system_role' ? systemRoleFactory() : key === 'user_role' ? userRoleFactory() : {};
                 continue;
             }
-            this[key] = Object.fromEntries(Object.entries(map).filter(([service]) => providerOf(service)));
+            this[key] = Object.fromEntries(Object.entries(map).filter(([service, value]) => providerOf(service) && typeof value === 'string'));
         }
+        if (!Number.isSafeInteger(this.revision) || this.revision < 0) this.revision = 0;
+        if (typeof this.routeId !== 'string' || !this.routeId) this.routeId = 'initial';
         this.autoTranslateDomains = Array.isArray(this.autoTranslateDomains)
             ? [...new Set(this.autoTranslateDomains.filter((d): d is string => typeof d === 'string' && d.trim().length > 0))]
             : [];
@@ -112,7 +115,12 @@ function userRoleFactory(): IMapping {
 }
 
 export function patchConfig(current: Config, patch: Partial<Config>): Config {
-    const next = new Config({ ...current, ...patch });
+    const merged = { ...current, ...patch };
+    for (const key of ['token', 'model', 'customModel', 'proxy', 'system_role', 'user_role'] as const) {
+        if (patch[key]) merged[key] = { ...current[key], ...patch[key] };
+    }
+    const next = new Config(merged);
+    next.revision = current.revision + 1;
     const routeFields: (keyof Config)[] = [
         'service', 'token', 'model', 'customModel', 'to', 'sourceLanguages', 'proxy', 'custom', 'system_role', 'user_role',
     ];

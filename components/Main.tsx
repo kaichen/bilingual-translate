@@ -124,7 +124,8 @@ export default function Main(prefs: Preferences) {
 
   async function clean() {
     try {
-      await message({ type: 'clearCache' });
+      const response = await message<ContextMenuTranslateResponse>({ type: 'clearCache' });
+      if (response?.status !== 'success') throw new Error('清除失败');
       setCacheResult('本站缓存已清除');
     } catch {
       setCacheResult('清除失败，请刷新网页');

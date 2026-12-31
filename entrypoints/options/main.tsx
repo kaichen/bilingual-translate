@@ -51,7 +51,7 @@ function App() {
     <main>
       <header>
         <div className="heading"><Icon name={icon} size={23} /><h1>{label}</h1>
-          {!prefs.error && <span className="saved" role="status">
+          {!prefs.error && (value !== 'service' || prefs.saving) && <span className="saved" role="status">
             <Icon name={prefs.saving ? 'LoaderCircle' : 'Check'} size={15} />
             {prefs.ready ? prefs.saving ? '正在保存' : '已自动保存' : '正在读取'}
           </span>}
@@ -59,7 +59,7 @@ function App() {
         <p>{description}</p>
       </header>
       {prefs.error && <div className="notice error" role="alert">{prefs.error}</div>}
-      {prefs.ready && <Content key={value} {...prefs} />}
+      {prefs.ready && <Content key={value === 'service' ? value + prefs.config.service : value} {...prefs} />}
     </main>
   </div>;
 }

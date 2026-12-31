@@ -1,154 +1,106 @@
-import { config } from "@/entrypoints/config/config";
-import { buildKey, CACHE_PREFIX } from "./cache-key";
+// 只由扩展后台使用。键按浏览器提供的页面来源分区，值不包含原文、请求参数或凭据。
+const DAY = 24 * 60 * 60 * 1000;
+const STORE = 'translations';
+const CAPACITY = 2000;
+interface Entry { key: string; value: string; expires: number }
+export interface CacheTicket { key: string; epoch: number }
 
-const MEMORY_CACHE_MAX = 2000;
-const memoryCache = new Map<string, string>();
-let storageFailed = false;
+function openDatabase(): Promise<IDBDatabase | undefined> {
+    return new Promise<IDBDatabase | undefined>((resolve, reject) => {
+        const request = indexedDB.open('bilingual-translate', 1);
+        request.onupgradeneeded = () => {
+            const store = request.result.createObjectStore(STORE, { keyPath: 'key' });
+            store.createIndex('expires', 'expires');
+        };
+        request.onerror = request.onblocked = () => reject(new Error('缓存暂不可用'));
+        request.onsuccess = () => resolve(request.result);
+    }).catch(() => undefined);
+}
 
-function memorySet(key: string, value: string) {
-    if (memoryCache.has(key)) memoryCache.delete(key);
-    memoryCache.set(key, value);
-    if (memoryCache.size > MEMORY_CACHE_MAX) {
-        const oldest = memoryCache.keys().next().value;
-        if (oldest !== undefined) memoryCache.delete(oldest);
+function transactionDone(tx: IDBTransaction) {
+    return new Promise<void>((resolve, reject) => {
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
+function trim(store: IDBObjectStore) {
+    const count = store.count();
+    count.onsuccess = () => {
+        let extra = count.result - CAPACITY;
+        const now = Date.now();
+        const cursor = store.index('expires').openKeyCursor();
+        cursor.onsuccess = () => {
+            const row = cursor.result;
+            if (!row || (extra <= 0 && Number(row.key) > now)) return;
+            store.delete(row.primaryKey);
+            extra--;
+            row.continue();
+        };
+    };
+}
+
+export class TranslationCache {
+    private readonly memory = new Map<string, Entry>();
+    private database?: Promise<IDBDatabase | undefined>;
+    private epoch = 0;
+
+    ticket(site: string, key: string): CacheTicket {
+        return { key: site + '\n' + key, epoch: this.epoch };
+    }
+
+    private remember(entry: Entry) {
+        this.memory.delete(entry.key);
+        this.memory.set(entry.key, entry);
+        if (this.memory.size > 256) this.memory.delete(this.memory.keys().next().value!);
+    }
+
+    async get(ticket: CacheTicket): Promise<string | undefined> {
+        const { key, epoch } = ticket;
+        if (epoch !== this.epoch) return;
+        const hit = this.memory.get(key);
+        if (hit && hit.expires > Date.now()) return hit.value;
+        this.memory.delete(key);
+        try {
+            const db = await (this.database ??= openDatabase());
+            if (!db || epoch !== this.epoch) return;
+            const entry = await new Promise<Entry | undefined>((resolve, reject) => {
+                const request = db.transaction(STORE).objectStore(STORE).get(key);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            if (!entry || epoch !== this.epoch || entry.expires <= Date.now()) return;
+            this.remember(entry);
+            return entry.value;
+        } catch { return; }
+    }
+
+    async put(ticket: CacheTicket, value: string) {
+        if (!value || value.length > 16_384 || ticket.epoch !== this.epoch) return;
+        const entry = { key: ticket.key, value, expires: Date.now() + DAY };
+        this.remember(entry);
+        try {
+            const db = await (this.database ??= openDatabase());
+            if (!db || ticket.epoch !== this.epoch) return;
+            const tx = db.transaction(STORE, 'readwrite');
+            const store = tx.objectStore(STORE);
+            store.put(entry);
+            trim(store);
+            await transactionDone(tx);
+        } catch { /* 持久化失败时保留内存副本，不重复请求翻译。 */ }
+    }
+
+    // 清理操作之前签发的票据不能在清理完成后回写旧结果。
+    async clear(site: string) {
+        this.epoch++;
+        const prefix = site + '\n';
+        for (const key of this.memory.keys()) if (key.startsWith(prefix)) this.memory.delete(key);
+        const db = await (this.database ??= openDatabase());
+        if (!db) return;
+        const tx = db.transaction(STORE, 'readwrite');
+        tx.objectStore(STORE).delete(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+        await transactionDone(tx);
     }
 }
 
-function cleanStorageOnly() {
-    try {
-        const keysToDelete: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-            const key = localStorage.key(i);
-            if (key && key.startsWith(CACHE_PREFIX)) keysToDelete.push(key);
-        }
-        keysToDelete.forEach(key => localStorage.removeItem(key));
-    } catch {
-        storageFailed = true;
-    }
-}
-
-// key 拼接逻辑（纯）在 cache-key.ts；这里把 config 单例的相关字段喂进去。
-// service 缺省为当前配置的服务；指定服务翻译（如视频字幕）时按实际使用的服务生成键。
-export const keyOf = (message: string, service = config.service) => service === config.service ? buildKey(message, config) : buildKey(message, {
-    service, model: config.model, customModel: config.customModel, to: config.to, sourceLanguages: config.sourceLanguages,
-});
-
-export const cache = {
-    // 存入缓存并设置过期时间
-    set(set: Set<any>, key: any, expire: number) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        set.add(key);
-        if (expire >= 0) {
-            setTimeout(() => set.delete(key), expire);
-        }
-    },
-
-    // local 系列为特化的缓存方法，用于操作翻译缓存（L1 内存 + L2 localStorage，异常绝不外抛）
-    localSet(key: string, value: string, service?: string) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        const storageKey = keyOf(key, service);
-        memorySet(storageKey, value);
-        try {
-            localStorage.setItem(storageKey, value);
-            storageFailed = false;
-        } catch {
-            // 配额满时清理旧翻译缓存后重试一次，仍失败则退化为仅内存缓存
-            cleanStorageOnly();
-            try {
-                localStorage.setItem(storageKey, value);
-                storageFailed = false;
-            } catch {
-                storageFailed = true;
-            }
-        }
-    },
-
-    localSetDual(key: string, value: string) {
-        // 如果禁用缓存，则不执行任何操作
-        if (!config.useCache) return;
-        
-        this.localSet(value, key);
-        this.localSet(key, value);
-    },
-
-    localGet(origin: string, service?: string) {
-        // 如果禁用缓存，则始终返回 null
-        if (!config.useCache) return null;
-        
-        const storageKey = keyOf(origin, service);
-        // 外部（如 DevTools 或测试 beforeEach）清空了 localStorage 时同步丢弃 L1，避免脏读
-        if (!storageFailed && memoryCache.size > 0) {
-            try {
-                if (localStorage.length === 0) memoryCache.clear();
-            } catch {
-                storageFailed = true;
-            }
-        }
-        const cached = memoryCache.get(storageKey);
-        if (cached !== undefined) return cached;
-
-        try {
-            const stored = localStorage.getItem(storageKey);
-            if (stored !== null) memorySet(storageKey, stored);
-            return stored;
-        } catch {
-            storageFailed = true;
-            return null;
-        }
-    },
-
-    localRemove(origin: string) {
-        const key = keyOf(origin);
-        let result = memoryCache.get(key) ?? null;
-        memoryCache.delete(key);
-        try {
-            if (result === null) result = localStorage.getItem(key);
-            localStorage.removeItem(key);
-        } catch {
-            storageFailed = true;
-        }
-        if (result) {
-            const reverseKey = keyOf(result);
-            memoryCache.delete(reverseKey);
-            try {
-                localStorage.removeItem(reverseKey);
-            } catch {
-                storageFailed = true;
-            }
-        }
-    },
-
-    // 24h 清理一次缓存（每次页面打开即 main.js 时都应该调用）
-    cleaner() {
-        try {
-            const lastSessionTimestamp = localStorage.getItem('flLastSessionTimestamp');
-            const currentTime = Date.now();
-
-            if (!lastSessionTimestamp || currentTime - parseInt(lastSessionTimestamp) > 24 * 3600000) {
-                this.clean();
-                localStorage.setItem('flLastSessionTimestamp', currentTime.toString());
-            }
-        } catch {
-            storageFailed = true;
-        }
-    },
-
-    // 清除当前 url.host 的翻译缓存
-    clean() {
-        memoryCache.clear();
-        storageFailed = false;
-        cleanStorageOnly();
-    }
-};
-
-// 用于节点序列化
-export function stringifyNode(node: any): string {
-    const serializer = new XMLSerializer();
-    let outerHTML = serializer.serializeToString(node);
-    // 移除多余的空白符
-    return outerHTML.replace(/\s{2,}/g, ' ').trim();
-}
+export const cache = new TranslationCache();

@@ -1,8 +1,8 @@
 import { CHROME_PROMPT_VERSION } from '../providers/llm/chrome-prompt';
-import { chromeEngineOf, servicesType } from '../providers/registry';
-import { customModelString } from "../config/option";
+import { chromeEngineOf, servicesType, urls } from '../providers/registry';
+import { customModelString, defaultOption } from "../config/option";
 
-// 翻译缓存 key 前缀（与 cache.clean 共用，避免误删非翻译缓存）
+// 协议变化时切换版本，旧 HTML 译文不可用于纯文本和占位符渲染。
 export const CACHE_PREFIX = "btcache_";
 
 export interface CacheKeyParams {
@@ -11,10 +11,14 @@ export interface CacheKeyParams {
     customModel: Record<string, string>;
     to: string;
     style?: number;
+    custom?: string;
+    proxy?: Record<string, string>;
+    system_role?: Record<string, string>;
+    user_role?: Record<string, string>;
     sourceLanguages?: string[];
 }
 
-// 两组不同种子的 32-bit FNV-1a 拼成短哈希 + 长度，避免把整段原文写入 localStorage key。
+// 两组不同种子的 32-bit FNV-1a 拼成短哈希 + 长度，避免把原文写入持久键。
 export function hashText(text: string): string {
     let h1 = 0x811c9dc5;
     let h2 = 0x9e3779b9;
@@ -26,15 +30,16 @@ export function hashText(text: string): string {
     return `${(h1 >>> 0).toString(36)}-${(h2 >>> 0).toString(36)}-${text.length.toString(36)}`;
 }
 
-// 构建翻译缓存 key：前缀_v2_服务_模型_原文语言_目标语言_哈希（纯函数，不读 config 单例 → 可单测）
-// 不再包含 style（纯视觉样式变更不应失效译文缓存）。
-// 原文语言排序后逗号连接、空列表为 auto：缩小原文语言列表后，被排除语言的旧译文不会再从缓存返回。
+// 样式与令牌不写入键。接口可能带私有参数，连同模型和提示词一起只存摘要。
 export function buildKey(message: string, c: CacheKeyParams): string {
-    const sources = [...new Set(c.sourceLanguages ?? [])].sort().join(',') || 'auto';
-    if (servicesType.isNativeAI(c.service)) {
-        const engine = chromeEngineOf(c.service);
-        return [CACHE_PREFIX, 'v2', c.service, engine === 'prompt' ? CHROME_PROMPT_VERSION : engine, sources, c.to, hashText(message)].join('_');
-    }
-    const selectedModel = c.model[c.service] === customModelString ? c.customModel[c.service] : c.model[c.service];
-    return [CACHE_PREFIX, 'v2', c.service, selectedModel ?? '', sources, c.to, hashText(message)].join('_');
+    const service = c.service;
+    const sources = [...new Set(c.sourceLanguages ?? [])].sort();
+    const engine = servicesType.isNativeAI(service) ? chromeEngineOf(service) : '';
+    const version = engine === 'prompt' ? CHROME_PROMPT_VERSION : engine;
+    const model = c.model[service] === customModelString ? c.customModel[service] : c.model[service];
+    const endpoint = servicesType.useCustomUrl.has(service) ? c.custom : c.proxy?.[service] || urls[service];
+    const settings = servicesType.isAI(service) ? [
+        model, endpoint, c.system_role?.[service] || defaultOption.system_role, c.user_role?.[service] || defaultOption.user_role,
+    ] : [];
+    return [CACHE_PREFIX, 'v3', service, version, hashText(JSON.stringify([sources, c.to, settings, message]))].join('_');
 }

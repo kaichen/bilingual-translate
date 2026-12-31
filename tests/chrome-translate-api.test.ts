@@ -14,7 +14,6 @@ import browser from 'webextension-polyfill';
 import { config } from '../entrypoints/config/config';
 import { sendSuccessMessage } from '../entrypoints/ui/tip';
 import { cancelAllTranslations, translateText } from '../entrypoints/translate/translateApi';
-import { buildKey } from '../entrypoints/translate/cache-key';
 
 const send = vi.mocked(browser.runtime.sendMessage);
 beforeEach(() => {
@@ -97,19 +96,16 @@ describe('Chrome 翻译管线', () => {
         const result = translateText('Hello', '');
         config.service = services.chromeTranslator;
         complete({ success: true, result: '你好' });
-        expect(await result).toBe('你好');
+        await expect(result).rejects.toThrow('取消');
         expect(localStorage.length).toBe(0);
     });
 
-    it('指定服务时请求带上该服务，缓存按实际使用的服务读写', async () => {
+    it('按用途指定服务，内容脚本不读写网页缓存', async () => {
         config.service = services.deepseek;
         send.mockResolvedValue({ success: true, result: '你好' });
         expect(await translateText('Hello', '标题', { service: services.microsoft })).toBe('你好');
         expect(send).toHaveBeenCalledWith(expect.objectContaining({ purpose: 'subtitle', origin: 'Hello', service: services.microsoft }));
-        expect(localStorage.getItem(buildKey('Hello', { ...config, service: services.microsoft }))).toBe('你好');
-        expect(localStorage.getItem(buildKey('Hello', config))).toBeNull();
-        // 再次按微软翻译命中缓存；按当前配置的服务翻译不会读到微软的译文
-        expect(await translateText('Hello', '标题', { service: services.microsoft })).toBe('你好');
+        expect(localStorage.length).toBe(0);
         expect(send).toHaveBeenCalledTimes(1);
         send.mockResolvedValue({ success: true, result: '您好' });
         expect(await translateText('Hello', '标题')).toBe('您好');
@@ -157,17 +153,15 @@ describe('Chrome 翻译管线', () => {
         await Promise.all([n1Rejected, n2Rejected]);
     });
 
-    it('localStorage 配额满抛 QuotaExceededError 时仍返回译文且不触发重试', async () => {
-        config.service = services.deepseek;
+    it('关闭缓存后不访问网站存储，也不向后台请求缓存', async () => {
         send.mockResolvedValue({ success: true, result: '成功译文' });
-        const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-            throw new DOMException('QuotaExceededError', 'QuotaExceededError');
-        });
+        const forbidden = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('禁止访问'); });
         try {
-            expect(await translateText('Quota test', '')).toBe('成功译文');
-            expect(send).toHaveBeenCalledTimes(1);
+            expect(await translateText('Cache test', '', { useCache: false })).toBe('成功译文');
+            expect(send).toHaveBeenCalledWith(expect.objectContaining({ useCache: false }));
+            expect(forbidden).not.toHaveBeenCalled();
         } finally {
-            setItemSpy.mockRestore();
+            forbidden.mockRestore();
         }
     });
 });

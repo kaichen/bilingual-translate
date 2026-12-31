@@ -1,4 +1,3 @@
-import { validateConfig } from './config-check';
 import { sendErrorMessage } from '../ui/tip';
 import { config } from './config';
 import { nativeSettings, servicesType } from '../providers/registry';
@@ -8,7 +7,7 @@ import type { ChromeAIStatus } from '../providers/chrome-ai-types';
 // 整页只检查一次。长按连续翻译时复用已就绪的语言组合。
 let readyModel = '';
 export async function checkConfig(): Promise<boolean> {
-    const { valid, reason } = validateConfig(config);
+    const { valid, reason } = config.validation;
     if (!valid) {
         if (reason) sendErrorMessage(reason + '。请在扩展设置中检查翻译服务。');
         return false;

@@ -29,7 +29,7 @@ export interface Provider {
 export const PROVIDERS: Provider[] = [
     // 传统机器翻译
     {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
-    {name: services.google, kind: "machine", needs: ["proxy"], bilingualOnly: true, batchSize: 15},
+    {name: services.google, kind: "machine", needs: [], bilingualOnly: true, batchSize: 15},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
@@ -48,7 +48,7 @@ export const providerOf = (name: string): Provider | undefined => byName.get(nam
 export const chromeEngineOf = (service: string): ChromeTranslationEngine =>
     service === services.chromeGemma ? "prompt" : "translator";
 
-export const nativeSettings = (c: Config) => ({
+export const nativeSettings = (c: Pick<Config, 'service' | 'sourceLanguages' | 'to'>) => ({
     engine: chromeEngineOf(c.service), sources: [...c.sourceLanguages], to: c.to,
 });
 

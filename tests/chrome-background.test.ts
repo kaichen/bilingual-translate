@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BackgroundMessage, TranslateRequest } from '../entrypoints/utils/messages';
-vi.mock('@/entrypoints/config/config', async () => {
+vi.mock('@/entrypoints/config/store', async () => {
     const { Config } = await import('../entrypoints/config/model');
     return { config: new Config({ service: 'chromeGemma', sourceLanguages: ['en'] }), configAvailable: true, configReady: Promise.resolve() };
 });
 import { chromeAI } from '../entrypoints/providers/translate/chrome-builtin-ai';
-import { config } from '../entrypoints/config/config';
+import { config } from '../entrypoints/config/store';
 import { _service } from '../entrypoints/providers/service';
 
 let handler: (message: BackgroundMessage | TranslateRequest, sender: chrome.runtime.MessageSender) => Promise<unknown>;
@@ -14,7 +14,7 @@ async function setup() {
     vi.stubGlobal('defineBackground', (options: { main: () => void }) => { options.main(); return options; });
     vi.stubGlobal('browser', {
         contextMenus: undefined,
-        runtime: { onMessage: { addListener: (fn: typeof handler) => { handler = fn; } } },
+        runtime: { getURL: () => 'chrome-extension://test/', onMessage: { addListener: (fn: typeof handler) => { handler = fn; } } },
         tabs: {
             onActivated: { addListener: vi.fn() }, onUpdated: { addListener: vi.fn() },
             onRemoved: { addListener: (fn: typeof removed) => { removed = fn; } },
@@ -27,6 +27,19 @@ const request: TranslateRequest = { type: 'translate', purpose: 'page', routeId:
 afterEach(() => { config.service = 'chromeGemma'; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Chrome 后台消息', () => {
+    it('网页不能读取或提交完整配置，站点自动翻译只返回当前页的决定', async () => {
+        await setup();
+        config.autoTranslateDomains = ['docs.test'];
+        const doc = { ...sender(), url: 'https://docs.test/article' };
+        const view = await handler({ type: 'getPagePreferences' }, doc);
+        expect(view).toMatchObject({ autoTranslate: true });
+        expect(view).not.toHaveProperty('token');
+        expect(view).not.toHaveProperty('autoTranslateDomains');
+        expect(await handler({ type: 'savePreferences', patch: { service: 'google' } }, doc))
+            .toMatchObject({ success: false, error: '设置只能由扩展页面修改' });
+        config.autoTranslateDomains = [];
+    });
+
     it('按后台验证后的语言快照与文档归属执行原生请求', async () => {
         await setup();
         vi.spyOn(chromeAI, 'translate').mockResolvedValue('你好');

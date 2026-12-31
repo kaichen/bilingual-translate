@@ -8,7 +8,7 @@ const GOLDEN = {
     AI: [services.custom, services.deepseek, services.openrouter],
     useToken: [services.custom, services.deepseek, services.openrouter],
     useModel: [services.custom, services.deepseek, services.openrouter],
-    useProxy: [services.google, services.deepseek, services.openrouter],
+    useProxy: [services.deepseek, services.openrouter],
     useCustomUrl: [services.custom],
 };
 

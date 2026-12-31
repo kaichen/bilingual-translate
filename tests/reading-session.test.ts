@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/entrypoints/config/config', async () => {
   const { Config } = await import('../entrypoints/config/model');
-  return { config: new Config({ useCache: false }) };
+  return { config: { ...new Config({ useCache: false }), validation: { valid: true } } };
 });
 vi.mock("../entrypoints/main/dom", async importOriginal => ({
   ...await importOriginal<typeof import("../entrypoints/main/dom")>(),

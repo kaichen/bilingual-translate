@@ -74,7 +74,7 @@ describe("Config — 载入保留服务的配置", () => {
           : vi.fn().mockResolvedValue(mode === 'json' ? 'broken' : '{}');
         const setItem = vi.fn();
         vi.stubGlobal('storage', { getItem, setItem, watch: vi.fn() });
-        const { configReady } = await import('../entrypoints/config/config');
+        const { configReady } = await import('../entrypoints/config/store');
         await configReady;
         expect(setItem).not.toHaveBeenCalled();
     });
@@ -85,10 +85,39 @@ describe("Config — 载入保留服务的配置", () => {
         expect(patchConfig(c, { token: { custom: 'test' } }).routeId).not.toBe(c.routeId);
         const getItem = vi.fn().mockRejectedValueOnce(new Error('读失败')).mockResolvedValueOnce(JSON.stringify(stored));
         vi.stubGlobal('storage', { getItem, watch: vi.fn() });
-        const settings = await import('../entrypoints/config/config');
+        const settings = await import('../entrypoints/config/store');
         await settings.configReady;
         expect(settings.configAvailable).toBe(true);
         expect(settings.config.to).toBe('ja');
+    });
+
+    it('两个设置页串行合并不同字段，失败写入不覆盖上次成功的值', async () => {
+        const setItem = vi.fn().mockResolvedValue(undefined);
+        vi.stubGlobal('storage', { getItem: async () => JSON.stringify(stored), setItem, watch: vi.fn() });
+        const { config, savePreferences } = await import('../entrypoints/config/store');
+        await Promise.all([savePreferences({ theme: 'light' }), savePreferences({ to: 'en', token: { custom: 'other' } })]);
+        expect(JSON.parse(setItem.mock.calls[1][1])).toMatchObject({
+            revision: 2, theme: 'light', to: 'en', token: { deepseek: 'saved-token', custom: 'other' },
+        });
+        setItem.mockRejectedValueOnce(new Error('磁盘已满'));
+        await expect(savePreferences({ to: 'fr' })).rejects.toThrow();
+        await savePreferences({ animations: false });
+        expect(config).toMatchObject({ revision: 3, to: 'en', animations: false });
+        await expect(savePreferences({ service: 'unknown' })).rejects.toThrow();
+        await expect(savePreferences({ token: { custom: 'stale' } }, 'old-route')).rejects.toThrow('已更新');
+        expect(config.token.custom).toBe('other');
+    });
+
+    it('内容脚本的配置不含任何模型凭据、端点、提示词或站点列表', async () => {
+        const { pagePreferences } = await import('../entrypoints/config/config');
+        const c = new Config({ ...stored, service: services.deepseek, user_role: { deepseek: 'saved-user {{origin}}' }, autoTranslateDomains: ['private.test'] });
+        const view = pagePreferences(c, true, true);
+        expect(view.validation.valid).toBe(true);
+        expect(view.autoTranslate).toBe(true);
+        expect(JSON.stringify(view)).not.toMatch(/private\.test|saved-token|saved-user|saved-system|proxy\.example|translator\.example/);
+        for (const name of ['model', 'token', 'custom', 'proxy', 'user_role', 'system_role', 'autoTranslateDomains']) {
+            expect(view).not.toHaveProperty(name);
+        }
     });
 
     it("首次启动与跨上下文更新均处理旧服务配置", async () => {
@@ -98,7 +127,7 @@ describe("Config — 载入保留服务的配置", () => {
             setItem: vi.fn(),
             watch: vi.fn((_key, callback) => { watch = callback; }),
         });
-        const { config, configReady } = await import("../entrypoints/config/config");
+        const { config, configReady } = await import("../entrypoints/config/store");
         await configReady;
         expect(config.service).toBe(defaultOption.service);
         expect(config.token).toEqual({ [services.deepseek]: "saved-token" });

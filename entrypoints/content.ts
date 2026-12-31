@@ -1,15 +1,13 @@
 import { handleTranslation, autoTranslateEnglishPage, restoreOriginalContent, restyleTranslations, isPageTranslated, pageResults } from "./main/trans";
-import { cache } from "./translate/cache";
+import { clearLegacyCache } from "./translate/legacy-cache";
 import { constants } from "@/entrypoints/utils/constant";
 import { getCenterPoint } from "@/entrypoints/utils/common";
 import './style.css';
-import { config, configReady } from "@/entrypoints/config/config";
+import { config, type PagePreferences } from "@/entrypoints/config/config";
 import { cancelAllTranslations } from "@/entrypoints/translate/translateApi";
 import { checkConfig } from "./config/check";
-import { validateConfig } from "./config/config-check";
 import { retryFailedTranslations } from "./ui/icon";
 import { setupInputBoxTranslation } from "./main/input-translation";
-import { Config } from "./config/model";
 import { getDomainKey } from "@/entrypoints/utils/domain";
 import { syncSubtitleSettings, subtitleState } from "@/entrypoints/main/youtube-subtitle";
 import { parseHoverHotkey, eventMainKeyToken, isHoverMatch } from "@/entrypoints/main/trigger";
@@ -19,9 +17,6 @@ export default defineContentScript({
     matches: ['<all_urls>'],  // 匹配所有页面
     runAt: 'document_end',  // 在页面加载完成后运行
     async main() {
-        await configReady // 等待配置加载完成
-        setupManualTranslationTriggers();
-        setupInputBoxTranslation();
         const domain = getDomainKey(location.href);
         const state = (): PageState => ({ domain, subtitles: subtitleState(), ...pageResults() });
         const notify = () => void browser.runtime.sendMessage({ type: 'pageStateChanged', state: state() } satisfies BackgroundMessage).catch(() => {});
@@ -30,31 +25,17 @@ export default defineContentScript({
             const id = ++revision;
             if (action === 'restore') restoreOriginalContent();
             else if (!await checkConfig() || id !== revision) {
-                return { status: 'invalid', reason: validateConfig(config).reason || '请检查本地模型状态。' };
+                return { status: 'invalid', reason: config.validation.reason || '请检查本地模型状态。' };
             } else if (action === 'retry') retryFailedTranslations();
             else autoTranslateEnglishPage();
             notify();
             return { status: 'success', action };
         }
-        if (config.autoTranslate || config.autoTranslateDomains.includes(domain)) void translate('fullPage');
-        syncSubtitleSettings();
-        cache.cleaner();
-
-        // 切换语言或服务后停止旧任务，等用户确认再向新服务发请求。纯样式变化无需重新翻译。
-        storage.watch<string>('local:config', (value: string | null, previous: string | null) => {
-            let next: Config, prev: Config;
-            try {
-                next = new Config(value ? JSON.parse(value) : {});
-                prev = new Config(previous ? JSON.parse(previous) : {});
-            } catch {
-                restoreOriginalContent();
-                return;
-            }
-            const service = next.service;
-            const changed = next.routeId !== prev.routeId || service !== prev.service || next.to !== prev.to
-                || next.sourceLanguages?.join() !== prev.sourceLanguages?.join()
-                || next.custom !== prev.custom || next.proxy?.[service] !== prev.proxy?.[service]
-                || next.model?.[service] !== prev.model?.[service] || next.customModel?.[service] !== prev.customModel?.[service];
+        function update(next: PagePreferences) {
+            if (!next || next.revision < config.revision) return;
+            const prev = { ...config };
+            Object.assign(config, next);
+            const changed = next.routeId !== prev.routeId;
             const mode = next.display !== prev.display;
             if (changed || mode) {
                 revision++;
@@ -73,14 +54,20 @@ export default defineContentScript({
             }
             if (changed || next.youtubeSubtitle !== prev.youtubeSubtitle || next.youtubeDubbing !== prev.youtubeDubbing
                 || next.youtubeDubbingSource !== prev.youtubeDubbingSource) syncSubtitleSettings(changed);
-        });
+        }
 
         browser.runtime.onMessage.addListener((message: ContentMessage, _sender: unknown, reply: (response?: unknown) => void) => {
             switch (message.type) {
-                case 'clearCache':
-                    cache.clean();
+                case 'pagePreferences':
+                    update(message.settings);
                     reply({ status: 'success' });
                     break;
+                case 'clearCache':
+                    clearLegacyCache();
+                    void browser.runtime.sendMessage({ type: 'clearSiteCache' } satisfies BackgroundMessage)
+                        .then((response: { success: boolean }) => reply({ status: response?.success ? 'success' : 'error' }),
+                              () => reply({ status: 'error' }));
+                    return true;
                 case 'getPageState': reply(state()); break;
                 case 'getPageDomain': reply({ domain }); break;
                 case 'getPageTranslated': reply({ translated: isPageTranslated() }); break;
@@ -91,6 +78,12 @@ export default defineContentScript({
             }
             return false;
         });
+        const initial = await browser.runtime.sendMessage({ type: 'getPagePreferences' } satisfies BackgroundMessage) as PagePreferences;
+        if (initial?.revision >= config.revision) Object.assign(config, initial);
+        setupManualTranslationTriggers();
+        setupInputBoxTranslation();
+        if (config.autoTranslate) void translate('fullPage');
+        syncSubtitleSettings();
         notify();
         // 右键打开菜单前也覆盖单段翻译和其他窗口切回的情形。
         window.addEventListener('focus', notify);

@@ -1,0 +1,47 @@
+name: Build CRX
+
+on:
+  push:
+    tags: ['[0-9][0-9][0-9][0-9].[0-9][0-9][0-9][0-9].[0-9]+']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: 签名打包 CRX
+        env:
+          CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
+        run: |
+          key="$RUNNER_TEMP/extension.pem"
+          trap 'rm -f "$key"' EXIT
+          umask 077
+          if [[ -n "$CRX_PRIVATE_KEY" ]]; then
+            printf '%s\n' "$CRX_PRIVATE_KEY" > "$key"
+          else
+            echo "::warning::未配置 CRX_PRIVATE_KEY，本次构建使用临时密钥，扩展 ID 会变化"
+            openssl genrsa -out "$key" 2048
+          fi
+          unset CRX_PRIVATE_KEY
+          google-chrome --headless --pack-extension="$PWD/.output/chrome-mv3" --pack-extension-key="$key"
+          mv .output/chrome-mv3.crx "bilingual-translate-$RELEASE_TAG.crx"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: bilingual-translate-${{ github.ref_name }}.crx
+          archive: false
+          if-no-files-found: error

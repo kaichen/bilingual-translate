@@ -12,7 +12,7 @@ import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
 import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
-import type { TranslationResponse, TranslateRequest } from '../utils/messages';
+import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
 
 // 调试相关
 const isDev = process.env.NODE_ENV === 'development';
@@ -62,8 +62,6 @@ export function shouldSkipByLanguage(text: string): boolean {
  */
 export async function translateText(origin: string, _context: string = '', options: TranslateOptions = {}): Promise<string> {
   const {
-    maxRetries = 3, 
-    retryDelay = 1000, 
     timeout = 45000,
     useCache = config.useCache,
     skipLanguageCheck = false,
@@ -146,29 +144,23 @@ export async function translateText(origin: string, _context: string = '', optio
     signal.addEventListener('abort', cancel, { once: true });
     const slowHint = promptModel ? setTimeout(showSlowModelHint, SLOW_MODEL_HINT_DELAY) : undefined;
     try {
-      for (let retry = 0; ; retry++) {
-        if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
-        const response = await browser.runtime.sendMessage({
-          type: 'translate', origin, service, purpose, routeId, requestId, timeout,
-        } satisfies TranslateRequest) as TranslationResponse;
-        if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
-        if (!response.success) {
-          if (!response.retryable || retry >= maxRetries) throw new Error(response.error);
-          await new Promise(resolve => setTimeout(resolve, retryDelay));
-          continue;
-        }
-        const result = response.result;
-        if (!result || result === origin) return origin;
-        if (useCache && routeId === config.routeId && target === config.to && currentService() === service) {
-          cache.localSet(origin, result, service);
-        }
-        return result;
+      if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
+      const response = await browser.runtime.sendMessage({
+        type: 'translate', origin, service, purpose, routeId, requestId, timeout, priority: options.priority,
+      } satisfies TranslateRequest) as TranslationResponse;
+      if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
+      if (!response.success) throw new Error(response.error);
+      const result = response.result;
+      if (!result || result === origin) return origin;
+      if (useCache && routeId === config.routeId && target === config.to && currentService() === service) {
+        cache.localSet(origin, result, service);
       }
+      return result;
     } finally {
       clearTimeout(slowHint);
       signal.removeEventListener('abort', cancel);
     }
-  }, controller.signal).finally(() => {
+  }, controller.signal, options.priority).finally(() => {
     if (inFlight.get(dedupeKey) === entry) inFlight.delete(dedupeKey);
   });
 
@@ -190,10 +182,7 @@ export function cancelAllTranslations() {
 export interface TranslateOptions {
   /** 字幕跟随播放器独立取消。 */
   signal?: AbortSignal;
-  /** 最大重试次数 */
-  maxRetries?: number;
-  /** 重试间隔(毫秒) */
-  retryDelay?: number;
+  priority?: RequestPriority;
   /** 超时时间(毫秒) */
   timeout?: number;
   /** 是否使用缓存 */

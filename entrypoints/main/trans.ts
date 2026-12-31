@@ -299,7 +299,7 @@ async function processTranslationTarget(target: TranslationTarget) {
     const session = generation;
     const prepared = await prepareXTranslationTarget(target);
     if (!prepared || session !== generation || !prepared.anchor.isConnected || isTargetProcessed(prepared)) return;
-    void translateTarget(prepared);
+    void translateTarget(prepared, 'visible');
 }
 
 export async function prepareXTranslationTarget(target: TranslationTarget): Promise<TranslationTarget | false> {
@@ -629,7 +629,7 @@ export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0)
 }
 
 // 点击、悬停、全文和重试共用一个提交点。只在请求仍属于该段原文时回填。
-async function translateTarget(target: TranslationTarget) {
+async function translateTarget(target: TranslationTarget, priority: 'interactive' | 'visible' = 'interactive') {
     const node = target.host as HTMLElement;
     const single = config.display === styles.singleTranslation;
     const key = getTranslationTargetSourceKey(target);
@@ -644,7 +644,7 @@ async function translateTarget(target: TranslationTarget) {
     const current = () => session === generation && target.anchor.isConnected && spinner.isConnected
         && getTranslationTargetSourceKey(target) === key;
     try {
-        const result = await translateText(origin, document.title, { skipLanguageCheck: true });
+        const result = await translateText(origin, '', { skipLanguageCheck: true, priority });
         if (!current() || isUntranslatedResult(origin, result)) return;
         spinner.remove();
         if (single) {
@@ -689,7 +689,7 @@ export const handleBtnTranslation = throttle(async (node: HTMLElement | Text) =>
     const origin = node instanceof Text ? node.data : node.innerText;
     const session = generation;
     try {
-        const text = await translateText(origin);
+        const text = await translateText(origin, '', { priority: 'interactive' });
         if (session !== generation || !node.isConnected || isUntranslatedResult(origin, text)) return;
         if (node instanceof Text) {
             if (node.data !== origin) return;

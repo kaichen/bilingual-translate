@@ -1,4 +1,5 @@
 import type { ProviderTask } from './request';
+import { withNetworkSlot } from './network';
 
 interface Item {
     task: ProviderTask;
@@ -12,29 +13,42 @@ interface Batch {
     timer: ReturnType<typeof setTimeout>;
 }
 
-// 各协议独立编解码。响应边界不可信时返回 undefined，按原始任务逐条回退。
+// 取到网络名额和认证后才确定发送的原文。已外发的批次只在无人等待时中止。
 export function batchProvider(options: {
     size: number;
     chars: number;
     delay: number;
     single?: (text: string) => boolean;
-    send: (task: ProviderTask, texts: string[]) => Promise<string[] | undefined>;
+    send: (task: ProviderTask, texts: () => string[]) => Promise<string[] | undefined>;
 }) {
     const batches = new Map<string, Batch>();
 
     async function send(items: Item[]) {
+        const live = () => items.filter(item => !item.task.signal.aborted);
+        const head = live()[0]?.task;
+        if (!head) return;
+        const controller = new AbortController();
+        const task = { ...head, signal: controller.signal };
+        const abort = () => { if (!live().length) controller.abort(); };
+        items.forEach(item => item.task.signal.addEventListener('abort', abort));
+        let submitted: Item[] = [];
         try {
-            const task = items[0].task;
-            task.check();
-            const results = await options.send(task, items.map(item => item.task.origin));
-            if (!results || results.length !== items.length) {
-                if (items.length === 1) throw new Error('翻译结果不完整');
-                for (const item of items) void send([item]);
+            const results = await withNetworkSlot(task, () => options.send(task, () => {
+                task.signal.throwIfAborted();
+                task.check();
+                submitted = live();
+                return submitted.map(item => item.task.origin);
+            }));
+            if (!results || results.length !== submitted.length) {
+                if (submitted.length === 1) throw new Error('翻译结果不完整');
+                for (const item of submitted) void send([item]);
                 return;
             }
-            items.forEach((item, i) => item.resolve(results[i]));
+            submitted.forEach((item, i) => item.resolve(results[i]));
         } catch (error) {
             items.forEach(item => item.reject(error));
+        } finally {
+            items.forEach(item => item.task.signal.removeEventListener('abort', abort));
         }
     }
 
@@ -47,9 +61,24 @@ export function batchProvider(options: {
     }
 
     return (task: ProviderTask) => new Promise<string>((resolve, reject) => {
-        const { origin, batchKey: key } = task;
-        const item = { task, resolve, reject };
-        if (task.purpose === 'test' || origin.length > options.chars || options.single?.(origin)) {
+        const { origin, batchKey: key, signal } = task;
+        signal.throwIfAborted();
+        const cancel = () => {
+            const batch = batches.get(key);
+            if (batch && batch.items.includes(item)) {
+                batch.items.splice(batch.items.indexOf(item), 1);
+                batch.chars -= origin.length;
+                if (!batch.items.length) flush(key);
+            }
+            reject(signal.reason);
+        };
+        const item: Item = {
+            task,
+            resolve(value) { signal.removeEventListener('abort', cancel); resolve(value); },
+            reject(error) { signal.removeEventListener('abort', cancel); reject(error); },
+        };
+        signal.addEventListener('abort', cancel, { once: true });
+        if (task.purpose === 'test' || task.purpose === 'input' || origin.length > options.chars || options.single?.(origin)) {
             void send([item]);
             return;
         }
@@ -64,6 +93,6 @@ export function batchProvider(options: {
         }
         batch.items.push(item);
         batch.chars += origin.length;
-        if (batch.items.length >= options.size || batch.chars >= options.chars) flush(key);
+        if (batch.items.length >= options.size || batch.chars >= options.chars || task.priority === 'interactive') flush(key);
     });
 }

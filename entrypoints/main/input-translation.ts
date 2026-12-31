@@ -1,5 +1,6 @@
 import { config } from '../config/config';
-import type { BackgroundMessage, InputBoxTranslationResponse } from '../utils/messages';
+import { services } from '../config/option';
+import type { TranslateRequest, TranslationResponse } from '../utils/messages';
 
 const triggers: Record<string, string> = { triple_space: ' ', triple_equal: '=', triple_dash: '-' };
 type Field = HTMLTextAreaElement | HTMLInputElement;
@@ -127,19 +128,30 @@ export function setupInputBoxTranslation() {
         const targetLang = config.inputBoxTranslationTarget;
         const changed = new AbortController();
         let edited = false;
-        const invalidate = () => { edited = true; };
+        const requestId = crypto.randomUUID();
+        const invalidate = () => {
+            if (edited) return;
+            edited = true;
+            void browser.runtime.sendMessage({ type: 'cancelTranslation', requestId }).catch(() => {});
+        };
+        window.addEventListener('pagehide', invalidate, { signal: changed.signal });
         el.addEventListener('input', invalidate, { signal: changed.signal });
         el.addEventListener('blur', invalidate, { signal: changed.signal });
         notice(el, '正在用微软翻译…', 'progress');
         try {
-            const response = await browser.runtime.sendMessage({ type: 'inputBoxTranslation', text, targetLang } satisfies BackgroundMessage) as InputBoxTranslationResponse;
+            const response = await browser.runtime.sendMessage({
+                type: 'translate', purpose: 'input', service: services.microsoft,
+                requestId, origin: text, routeId: config.routeId,
+            } satisfies TranslateRequest) as TranslationResponse;
+            changed.abort();
             if (session !== id) return;
             if (!el.isConnected || !allowsInputTranslation(el) || config.inputBoxTranslationTrigger === 'disabled' ||
                 config.inputBoxTranslationTarget !== targetLang) return dismiss();
-            const result = response?.translatedText;
-            if (!response?.success || !result?.trim()) throw new Error();
+            const result = response?.success ? response.result : '';
             if (edited || read(el) !== text || document.activeElement !== el) {
                 notice(el, '草稿已更新，保留当前内容', 'success');
+            } else if (!result.trim()) {
+                throw new Error();
             } else if (result === text) {
                 notice(el, '没有需要翻译的内容', 'success');
             } else if (!isField(el) && el.childElementCount > 0) {

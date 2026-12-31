@@ -153,7 +153,7 @@ export function Appearance({ config, save }: Preferences) {
     </section>
     <section>
       <h2>请求速度</h2>
-      <Row label="最大并发数" description="默认同时处理 6 个请求。频繁遇到限流时可调低。Chrome 本地模型自行调度。">
+      <Row label="最大并发数" description="所有标签页的云端请求共用此上限，默认 6 个。含字幕、输入框、拆批和重试。Chrome 本地模型独立调度。">
         <input aria-label="最大并发数" type="number" min="1" max="100" step="1" value={config.maxConcurrentTranslations}
           onChange={e => {
             const n = e.currentTarget.valueAsNumber;

@@ -1,3 +1,4 @@
+import { checkedFetch } from '../network';
 import { services } from '../../config/option';
 import { batchProvider } from '../batch';
 import type { ProviderTask } from '../request';
@@ -15,12 +16,14 @@ interface ChatHooks {
 function chat(hooks: ChatHooks = {}) {
     return batchProvider({
         size: CHAT_BATCH_MAX_ITEMS, chars: CHAT_BATCH_MAX_CHARS, delay: 30, single: hasSegmentMarker,
-        async send({ route }, texts) {
+        async send({ route, signal }, collect) {
+            const texts = collect();
             const multiple = texts.length > 1;
             const origin = multiple ? formatBatchSegments(texts) : texts[0];
             const extraSystem = multiple ? BATCH_SYSTEM_INSTRUCTION : '';
             const temperature = hooks.temperature ? hooks.temperature(route.model) : 1;
-            const resp = await fetch(route.url, {
+            const resp = await checkedFetch(route.url, {
+                signal,
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -29,7 +32,6 @@ function chat(hooks: ChatHooks = {}) {
                 },
                 body: commonMsgTemplate(route, origin, extraSystem, temperature),
             });
-            if (!resp.ok) throw new Error(`翻译失败: ${resp.status} ${resp.statusText}`);
             const content = (await resp.json()).choices[0].message.content;
             const text = content.replace(/^<think>[\s\S]*?<\/think>/, '');
             return multiple ? parseBatchSegments(text, texts) ?? undefined : [text];

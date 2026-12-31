@@ -7,10 +7,10 @@ const config = new Config();
 const task = (origin: string, owner = 'doc') => providerTask(config, config.service, origin, owner, 'page');
 import microsoft, {
     MICROSOFT_BATCH_MAX_ITEMS,
-    microsoftTranslate,
-    microsoftTranslateBatch,
     resetMicrosoftStateForTest,
 } from '../entrypoints/providers/translate/microsoft';
+
+const microsoftTranslate = (origin: string) => microsoft(providerTask(config, config.service, origin, 'doc', 'input'));
 
 function makeJwt(expOffsetSec: number, tag = 'tok'): string {
     const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -22,7 +22,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
     vi.useFakeTimers();
-    Object.assign(config, new Config());
+    Object.assign(config, new Config({ inputBoxTranslationTrigger: 'triple_space', inputBoxTranslationTarget: 'zh-Hans' }));
     resetMicrosoftStateForTest();
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
@@ -49,16 +49,16 @@ describe('微软翻译 JWT 缓存与微批处理', () => {
         });
 
         const [a, b, c] = await Promise.all([
-            microsoftTranslate('One', '', 'zh-Hans'),
-            microsoftTranslate('Two', '', 'zh-Hans'),
-            microsoftTranslate('Three', '', 'zh-Hans'),
+            microsoftTranslate('One'),
+            microsoftTranslate('Two'),
+            microsoftTranslate('Three'),
         ]);
         expect([a, b, c]).toEqual(['译:One', '译:Two', '译:Three']);
         const authCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/translate/auth'));
         expect(authCalls).toHaveLength(1);
 
         // 再次调用应直接复用缓存 JWT，不再请求 auth
-        expect(await microsoftTranslate('Four', '', 'zh-Hans')).toBe('译:Four');
+        expect(await microsoftTranslate('Four')).toBe('译:Four');
         expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/translate/auth'))).toHaveLength(1);
     });
 
@@ -151,7 +151,7 @@ describe('微软翻译 JWT 缓存与微批处理', () => {
             };
         });
 
-        expect(await microsoftTranslateBatch(['Hello'], '', 'zh-Hans')).toEqual(['OK:Hello']);
+        expect(await microsoftTranslate('Hello')).toBe('OK:Hello');
         expect(authCount).toBe(2);
     });
 });

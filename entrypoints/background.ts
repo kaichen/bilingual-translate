@@ -2,7 +2,8 @@ import {_service} from "@/entrypoints/providers/service";
 import {config, configReady, configAvailable} from "@/entrypoints/config/config";
 import {CONTEXT_MENU_IDS} from "@/entrypoints/utils/constant";
 import {type BackgroundMessage, type TranslateRequest, type PageState} from "@/entrypoints/utils/messages";
-import {microsoftTranslate} from "@/entrypoints/providers/translate/microsoft";
+import { services } from './config/option';
+import { NetworkError } from './providers/network';
 import { providerOf, subtitleServiceOf, servicesType } from './providers/registry';
 import { providerTask } from './providers/request';
 import { validateConfig } from './config/config-check';
@@ -16,16 +17,18 @@ const requests = new Map<string, AbortController>();
 async function translate(message: TranslateRequest, owner: string): Promise<TranslationResponse> {
     const { purpose, origin, service, routeId, requestId, timeout } = message;
     if (!configAvailable) return { success: false, error: '无法读取翻译设置' };
-    if (!['page', 'subtitle', 'test'].includes(purpose) || typeof origin !== 'string' || !origin.trim()
+    if (!['page', 'subtitle', 'test', 'input'].includes(purpose) || typeof origin !== 'string' || !origin.trim()
         || origin.length > 100_000 || typeof requestId !== 'string' || !requestId || requestId.length > 128) {
         return { success: false, error: '翻译请求无效' };
     }
-    const expected = purpose === 'subtitle' ? subtitleServiceOf(config.service) : config.service;
+    const expected = purpose === 'input' ? services.microsoft :
+        purpose === 'subtitle' ? subtitleServiceOf(config.service) : config.service;
     if (!providerOf(service) || expected !== service || routeId !== config.routeId ||
+        (purpose === 'input' && config.inputBoxTranslationTrigger === 'disabled') ||
         (purpose === 'subtitle' && !config.youtubeSubtitle)) {
         return { success: false, error: '翻译设置已变更', cancelled: true };
     }
-    if (purpose !== 'subtitle') {
+    if (purpose === 'page' || purpose === 'test') {
         const status = validateConfig(config);
         if (!status.valid) return { success: false, error: status.reason! };
     }
@@ -33,17 +36,26 @@ async function translate(message: TranslateRequest, owner: string): Promise<Tran
     if (requests.has(key)) return { success: false, error: '重复的翻译编号' };
     const controller = new AbortController();
     requests.set(key, controller);
+    const native = servicesType.isNativeAI(service);
+    const budget = typeof timeout === 'number' && timeout > 0 ? Math.min(timeout, 45_000) : 45_000;
+    // 原生执行器从推理开始计时。云端排队、网络请求、重试共享同一个截止时间。
+    const timer = native ? undefined : setTimeout(() => controller.abort(new DOMException('翻译请求超时', 'TimeoutError')), budget);
     try {
-        const task = providerTask(config, service, origin, owner, purpose, controller.signal, timeout);
-        recordRequest();
+        const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
+        const task = providerTask(config, service, origin, owner, purpose, controller.signal, native ? timeout : budget, priority);
+        if (purpose !== 'input') recordRequest();
         const result = await _service[service](task);
+        controller.signal.throwIfAborted();
         task.check();
         return { success: true, result };
     } catch (error) {
-        const cancelled = controller.signal.aborted || (error instanceof Error && error.name === 'AbortError');
-        return { success: false, error: error instanceof Error ? error.message : String(error), cancelled,
-            retryable: !cancelled && !servicesType.isNativeAI(service) };
+        const reason = controller.signal.reason ?? error;
+        const timeout = reason?.name === 'TimeoutError';
+        const cancelled = !timeout && (controller.signal.aborted || reason?.name === 'AbortError');
+        return { success: false, error: reason?.message ?? '翻译失败', cancelled,
+            retryable: timeout || (reason instanceof NetworkError && reason.retryable) };
     } finally {
+        clearTimeout(timer);
         requests.delete(key);
     }
 }
@@ -159,11 +171,6 @@ export default defineBackground({
                     case 'pageStateChanged':
                         if (sender.tab?.id) void syncMenu(sender.tab.id, message.state);
                         return { success: true };
-                    case 'inputBoxTranslation': {
-                        if (!configAvailable || config.inputBoxTranslationTrigger === 'disabled') throw new Error('输入框翻译未开启');
-                        const translatedText = await microsoftTranslate(message.text, '', message.targetLang);
-                        return { success: true, translatedText };
-                    }
                     default:
                         return { success: false, error: '请刷新网页后重试' };
                 }

@@ -74,4 +74,31 @@ describe('Chrome 后台消息', () => {
         expect(await handler({ origin: 'Hello' } as TranslateRequest, sender())).toMatchObject({ success: false });
         expect(send).toHaveBeenCalledTimes(1);
     });
+
+    it('云端等待和发送共享截止时间，超时中止 fetch 并与用户撤销区分', async () => {
+        await setup();
+        config.service = 'google';
+        const abort = vi.fn();
+        vi.stubGlobal('fetch', vi.fn((_url, { signal }) => new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => { abort(); reject(signal.reason); });
+        })));
+        const result = await handler({ ...request, service: 'google', origin: 'long '.repeat(300), timeout: 50 }, sender());
+        expect(result).toMatchObject({ success: false, cancelled: false, retryable: true, error: '翻译请求超时' });
+        expect(abort).toHaveBeenCalledOnce();
+    });
+
+    it('关闭输入翻译时拒绝输入框消息，开启后按本机目标语言独立请求', async () => {
+        await setup();
+        const input: TranslateRequest = { ...request, purpose: 'input', service: 'microsoft' };
+        const send = vi.spyOn(_service, 'microsoft').mockResolvedValue('draft');
+        expect(await handler(input, sender())).toMatchObject({ success: false });
+        expect(send).not.toHaveBeenCalled();
+        config.inputBoxTranslationTrigger = 'triple_space';
+        try {
+            expect(await handler(input, sender())).toEqual({ success: true, result: 'draft' });
+            expect(send.mock.calls[0][0]).toMatchObject({ purpose: 'input', priority: 'interactive', route: { to: 'en' } });
+        } finally {
+            config.inputBoxTranslationTrigger = 'disabled';
+        }
+    });
 });

@@ -9,8 +9,7 @@ export type BackgroundMessage =
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
     | { type: 'cancelTranslation'; requestId: string }
     | { type: 'getTranslationState'; tabId: number }
-    | { type: 'pageStateChanged'; state?: PageState }
-    | { type: 'inputBoxTranslation'; text: string; targetLang: string };
+    | { type: 'pageStateChanged'; state?: PageState };
 
 // —— 发往 content 的指令消息 ——
 export type ContentMessage =
@@ -22,7 +21,8 @@ export type ContentMessage =
 
 export type ExtMessage = BackgroundMessage | ContentMessage;
 
-export type TranslationPurpose = 'page' | 'subtitle' | 'test';
+export type TranslationPurpose = 'page' | 'subtitle' | 'test' | 'input';
+export type RequestPriority = 'interactive' | 'current' | 'visible' | 'prefetch';
 export interface TranslateRequest {
     type: 'translate';
     origin: string;
@@ -31,6 +31,7 @@ export interface TranslateRequest {
     purpose: TranslationPurpose;
     requestId: string;
     timeout?: number;
+    priority?: RequestPriority;
 }
 
 // —— 响应 ——
@@ -64,11 +65,6 @@ export interface PageTranslatedResponse {
     translated: boolean;
 }
 
-export interface InputBoxTranslationResponse {
-    success: boolean;
-    translatedText?: string;
-    error?: string;
-}
 
 export type TranslationResponse =
     | { success: true; result: string }

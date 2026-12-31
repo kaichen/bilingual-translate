@@ -35,14 +35,14 @@ describe('Chrome 翻译管线', () => {
         }));
     });
 
-    it('模型不可用不重试；云端服务仍按原策略重试', async () => {
+    it('页面不重复投递原生或已由后台处理的云端错误', async () => {
         send.mockResolvedValue({ success: false, error: '模型不可用' });
-        await expect(translateText('Hello', '', { useCache: false, retryDelay: 0 })).rejects.toThrow('模型不可用');
+        await expect(translateText('Hello', '', { useCache: false })).rejects.toThrow('模型不可用');
         expect(send).toHaveBeenCalledTimes(1);
         config.service = services.deepseek;
         send.mockReset().mockResolvedValueOnce({ success: false, error: '网络失败', retryable: true }).mockResolvedValueOnce({ success: true, result: '你好' });
-        expect(await translateText('Hello', '', { useCache: false, retryDelay: 0, maxRetries: 1 })).toBe('你好');
-        expect(send).toHaveBeenCalledTimes(2);
+        await expect(translateText('Hello', '', { useCache: false })).rejects.toThrow('网络失败');
+        expect(send).toHaveBeenCalledTimes(1);
     });
 
     it('取消发送当前活跃请求编号，同时拒绝未发送的排队请求', async () => {
@@ -164,7 +164,7 @@ describe('Chrome 翻译管线', () => {
             throw new DOMException('QuotaExceededError', 'QuotaExceededError');
         });
         try {
-            expect(await translateText('Quota test', '', { retryDelay: 0, maxRetries: 2 })).toBe('成功译文');
+            expect(await translateText('Quota test', '')).toBe('成功译文');
             expect(send).toHaveBeenCalledTimes(1);
         } finally {
             setItemSpy.mockRestore();

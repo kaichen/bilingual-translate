@@ -1,34 +1,26 @@
-# bilingual translate
+<img src="public/icon/128.png" alt="" width="72" />
 
-<img src="public/icon/128.png" alt="bilingual translate" width="96" />
+# bilingual translate · 双语翻译
 
-网页翻译浏览器插件，双语对照呈现。
+在 Chrome 和 Edge 里直接读外文网页。**双语对照**把译文放在每段原文下方，方便核对术语和句意。只想查一句？把鼠标移到那一段，按一下 <kbd>Ctrl</kbd>。
 
-支持微软翻译、谷歌翻译、Chrome 本地翻译、Chrome Gemma 4、自定义接口、DeepSeek 和 OpenRouter。
+[下载最新版本](https://github.com/kaichen/bilingual-translate/releases/latest) · [安装方法](#安装) · [隐私政策](PRIVACY.md) · [反馈问题](https://github.com/kaichen/bilingual-translate/issues)
+
+![双语对照模式下，英文文章每段下方显示中文译文，右侧弹窗显示翻译进度和服务](docs/screenshots/bilingual.png)
 
 ## 安装
 
-```bash
-pnpm install
-pnpm build
-```
+1. 从 [GitHub Releases](https://github.com/kaichen/bilingual-translate/releases/latest) 下载 `bilingual-translate-<版本号>.zip`，解压到准备长期保留的文件夹。
+2. 打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
+3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的文件夹。打开外文网页，点击扩展图标，再点击「翻译此页」。
 
-构建结果位于 `.output/chrome-mv3`，可在浏览器扩展管理页面中以开发者模式加载。
+默认使用微软翻译，无需 API 密钥。也可切换到谷歌翻译、Chrome 本地翻译、Chrome Gemma 4、DeepSeek、OpenRouter 或自定义接口。云端服务会收到待翻译内容，部分服务需要自备密钥并可能收费。
 
-## 构建 ZIP 和 CRX
+## 两种阅读方式
 
-在待发布的提交上执行以下命令。脚本按本机日期生成 `yyyy.MMDD.序号`，取本地和 origin 当天最大序号加一，每天从 1 开始。
+读技术文档时，用「双语对照」逐段核对原文。读长文章时，切换到「仅译文」让段落更紧凑。想回看原文，点击「显示原文」即可。
 
-```bash
-tag=$(bash scripts/next-tag.sh) && git tag "$tag" && git push origin "refs/tags/$tag"
-```
-
-推送 tag 后，从 GitHub Actions 的 **Build ZIP and CRX** 运行页下载同一次构建的两份产物。版本号 `2027.0101.1` 显示为原始 tag，Chrome 内部版本为 `2027.101.1`。
-
-- `bilingual-translate-<tag>.zip` 用于上传 Chrome Web Store，也可解压后在开发者模式加载。
-- `bilingual-translate-<tag>.crx` 用于独立分发。
-
-默认每次构建都生成临时密钥，扩展 ID 会变化。如需跨版本保持同一 ID，请在首次发布前将固定的 RSA 私钥（PEM 格式）配置为仓库 Actions Secret `CRX_PRIVATE_KEY`。
+![仅译文模式下，同一篇文章只显示中文，右侧弹窗可以切回双语对照或显示原文](docs/screenshots/single.png)
 
 ## 使用
 
@@ -51,6 +43,30 @@ tag=$(bash scripts/next-tag.sh) && git tag "$tag" && git push origin "refs/tags/
 - **视频字幕**默认关闭。字幕使用微软翻译、谷歌翻译或 Chrome 本地翻译。网页服务为大模型时，字幕使用微软翻译。YouTube 配音使用浏览器语音合成，朗读时静音原声。
 - **缓存**保存于各网站的本地存储中，包含原文和译文，网站脚本也能读取。可在「数据管理」关闭缓存，或在弹窗中清除当前来源的缓存。
 - **迁移偏好**包含自动翻译的网站列表，分享前请检查。导入和导出均跳过令牌、代理、接口地址、模型、提示词和计数。
+
+## 从源码构建
+
+```bash
+pnpm install
+pnpm build
+```
+
+构建结果位于 `.output/chrome-mv3`，可在浏览器扩展管理页面中以开发者模式加载。
+
+### 构建 ZIP 和 CRX
+
+在待发布的提交上执行以下命令。脚本按本机日期生成 `yyyy.MMDD.序号`，取本地和 origin 当天最大序号加一，每天从 1 开始。
+
+```bash
+tag=$(bash scripts/next-tag.sh) && git tag "$tag" && git push origin "refs/tags/$tag"
+```
+
+推送 tag 后，从 GitHub Actions 的 **Build ZIP and CRX** 运行页下载同一次构建的两份产物。版本号 `2027.0101.1` 显示为原始 tag，Chrome 内部版本为 `2027.101.1`。
+
+- `bilingual-translate-<tag>.zip` 用于上传 Chrome Web Store，也可解压后在开发者模式加载。
+- `bilingual-translate-<tag>.crx` 用于独立分发。
+
+工作流使用仓库 Actions Secret `CRX_PRIVATE_KEY` 中的 RSA 私钥签名。未配置时，每次构建都会生成临时密钥，扩展 ID 也会随之变化。
 
 ## 参考
 

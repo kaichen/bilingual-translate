@@ -15,7 +15,7 @@ pnpm build
 
 构建结果位于 `.output/chrome-mv3`，可在浏览器扩展管理页面中以开发者模式加载。
 
-## 构建 CRX
+## 构建 ZIP 和 CRX
 
 在待发布的提交上执行以下命令。脚本按本机日期生成 `yyyy.MMDD.序号`，取本地和 origin 当天最大序号加一，每天从 1 开始。
 
@@ -23,7 +23,10 @@ pnpm build
 tag=$(bash scripts/next-tag.sh) && git tag "$tag" && git push origin "refs/tags/$tag"
 ```
 
-推送 tag 后，从 GitHub Actions 的 **Build CRX** 运行页下载 `bilingual-translate-<tag>.crx`。例如 `2027.0101.1` 显示为原始 tag，Chrome 内部版本为 `2027.101.1`。
+推送 tag 后，从 GitHub Actions 的 **Build ZIP and CRX** 运行页下载同一次构建的两份产物。版本号 `2027.0101.1` 显示为原始 tag，Chrome 内部版本为 `2027.101.1`。
+
+- `bilingual-translate-<tag>.zip` 用于上传 Chrome Web Store，也可解压后在开发者模式加载。
+- `bilingual-translate-<tag>.crx` 用于独立分发。
 
 默认每次构建都生成临时密钥，扩展 ID 会变化。如需跨版本保持同一 ID，请在首次发布前将固定的 RSA 私钥（PEM 格式）配置为仓库 Actions Secret `CRX_PRIVATE_KEY`。
 

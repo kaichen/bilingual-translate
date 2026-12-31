@@ -1,4 +1,4 @@
-name: Build CRX
+name: Build ZIP and CRX
 
 on:
   push:
@@ -24,6 +24,9 @@ jobs:
       - uses: pnpm/action-setup@v6
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
+      - name: 打包 Chrome Web Store ZIP
+        working-directory: .output/chrome-mv3
+        run: zip -qr "$GITHUB_WORKSPACE/bilingual-translate-$RELEASE_TAG.zip" .
       - name: 签名打包 CRX
         env:
           CRX_PRIVATE_KEY: ${{ secrets.CRX_PRIVATE_KEY }}
@@ -40,6 +43,11 @@ jobs:
           unset CRX_PRIVATE_KEY
           google-chrome --headless --pack-extension="$PWD/.output/chrome-mv3" --pack-extension-key="$key"
           mv .output/chrome-mv3.crx "bilingual-translate-$RELEASE_TAG.crx"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: bilingual-translate-${{ github.ref_name }}.zip
+          archive: false
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           path: bilingual-translate-${{ github.ref_name }}.crx

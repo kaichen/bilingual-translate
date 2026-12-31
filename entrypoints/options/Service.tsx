@@ -6,7 +6,7 @@ import { languageName, serviceName, type Preferences } from '@/components/prefer
 import { customModelString, defaultOption } from '../config/option';
 import { validateConfig } from '../config/config-check';
 import { chromeEngineOf, models, nativeSettings, servicesType, subtitleServiceOf, urls } from '../providers/registry';
-import type { ChromeTranslationResponse, TranslateRequest } from '../utils/messages';
+import type { TranslationResponse, TranslateRequest } from '../utils/messages';
 import { translationError } from '../ui/error';
 import { Row } from './Sections';
 
@@ -44,11 +44,11 @@ export default function Service(prefs: Preferences) {
     setTest({ busy: true });
     try {
       const response = await browser.runtime.sendMessage({
-        context: '双语翻译服务测试', origin: example, service,
-        ...(native ? { chromeAI: nativeSettings(config), requestId: crypto.randomUUID() } : {}),
-      } satisfies TranslateRequest) as string | ChromeTranslationResponse;
-      if (typeof response !== 'string' && !response.success) throw new Error(response.error);
-      const result = typeof response === 'string' ? response : response.result;
+        type: 'translate', purpose: 'test', origin: example, service,
+        routeId: config.routeId, requestId: crypto.randomUUID(),
+      } satisfies TranslateRequest) as TranslationResponse;
+      if (!response.success) throw new Error(response.error);
+      const result = response.result;
       if (id === version.current) setTest(result?.trim() && result !== example ? { result }
         : { error: '收到的内容与原文相同或为空，请检查语言和模型设置。' });
     } catch (e) {

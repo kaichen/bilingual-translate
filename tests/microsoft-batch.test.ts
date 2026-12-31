@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Config } from '../entrypoints/config/model';
 
-vi.mock('@/entrypoints/config/config', async () => {
-    const { Config } = await import('../entrypoints/config/model');
-    return { config: new Config() };
-});
+import { providerTask } from '../entrypoints/providers/request';
 
-import { config } from '../entrypoints/config/config';
+const config = new Config();
+const task = (origin: string, owner = 'doc') => providerTask(config, config.service, origin, owner, 'page');
 import microsoft, {
     MICROSOFT_BATCH_MAX_ITEMS,
     microsoftTranslate,
@@ -75,9 +73,9 @@ describe('微软翻译 JWT 缓存与微批处理', () => {
             };
         });
 
-        const p1 = microsoft({ origin: 'Hello' });
-        const p2 = microsoft({ origin: 'World' });
-        const p3 = microsoft({ origin: 'Again' });
+        const p1 = microsoft(task('Hello'));
+        const p2 = microsoft(task('World'));
+        const p3 = microsoft(task('Again'));
         await vi.advanceTimersByTimeAsync(30);
 
         expect(await Promise.all([p1, p2, p3])).toEqual(['中:Hello', '中:World', '中:Again']);
@@ -101,7 +99,7 @@ describe('微软翻译 JWT 缓存与微批处理', () => {
             };
         });
 
-        const items = Array.from({ length: MICROSOFT_BATCH_MAX_ITEMS + 2 }, (_, i) => microsoft({ origin: `s${i}` }));
+        const items = Array.from({ length: MICROSOFT_BATCH_MAX_ITEMS + 2 }, (_, i) => microsoft(task(`s${i}`)));
         await vi.advanceTimersByTimeAsync(30);
         const results = await Promise.all(items);
         expect(results).toHaveLength(MICROSOFT_BATCH_MAX_ITEMS + 2);
@@ -123,9 +121,9 @@ describe('微软翻译 JWT 缓存与微批处理', () => {
         });
 
         config.to = 'zh-Hans';
-        const pZh = microsoft({ origin: 'Hello' });
+        const pZh = microsoft(task('Hello'));
         config.to = 'ja';
-        const pJa = microsoft({ origin: 'World' });
+        const pJa = microsoft(task('World'));
         await vi.advanceTimersByTimeAsync(30);
 
         expect(await Promise.all([pZh, pJa])).toEqual(['ZH:Hello', 'JA:World']);

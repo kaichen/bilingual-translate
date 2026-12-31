@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { storage } from '@wxt-dev/storage';
-import { Config } from '@/entrypoints/config/model';
+import { Config, patchConfig } from '@/entrypoints/config/model';
 import { options } from '@/entrypoints/config/option';
 
 export type Preferences = {
@@ -49,7 +49,7 @@ export function usePreferences() {
   }, [config.theme]);
 
   async function save(patch: Partial<Config>) {
-    const next = new Config({ ...latest.current, ...patch });
+    const next = patchConfig(latest.current, patch);
     setConfig(latest.current = next);
     setError('');
     setSaving(true);

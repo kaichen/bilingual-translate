@@ -9,7 +9,7 @@ import { checkConfig } from "./config/check";
 import { validateConfig } from "./config/config-check";
 import { retryFailedTranslations } from "./ui/icon";
 import { setupInputBoxTranslation } from "./main/input-translation";
-import type { Config } from "./config/model";
+import { Config } from "./config/model";
 import { getDomainKey } from "@/entrypoints/utils/domain";
 import { syncSubtitleSettings, subtitleState } from "@/entrypoints/main/youtube-subtitle";
 import { parseHoverHotkey, eventMainKeyToken, isHoverMatch } from "@/entrypoints/main/trigger";
@@ -42,11 +42,16 @@ export default defineContentScript({
 
         // 切换语言或服务后停止旧任务，等用户确认再向新服务发请求。纯样式变化无需重新翻译。
         storage.watch<string>('local:config', (value: string | null, previous: string | null) => {
-            if (!value || !previous) return;
-            const next: Config = JSON.parse(value);
-            const prev: Config = JSON.parse(previous);
+            let next: Config, prev: Config;
+            try {
+                next = new Config(value ? JSON.parse(value) : {});
+                prev = new Config(previous ? JSON.parse(previous) : {});
+            } catch {
+                restoreOriginalContent();
+                return;
+            }
             const service = next.service;
-            const changed = service !== prev.service || next.to !== prev.to
+            const changed = next.routeId !== prev.routeId || service !== prev.service || next.to !== prev.to
                 || next.sourceLanguages?.join() !== prev.sourceLanguages?.join()
                 || next.custom !== prev.custom || next.proxy?.[service] !== prev.proxy?.[service]
                 || next.model?.[service] !== prev.model?.[service] || next.customModel?.[service] !== prev.customModel?.[service];

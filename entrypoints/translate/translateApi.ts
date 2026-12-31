@@ -12,7 +12,7 @@ import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
 import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
-import type { ChromeTranslationResponse, TranslateRequest } from '../utils/messages';
+import type { TranslationResponse, TranslateRequest } from '../utils/messages';
 
 // 调试相关
 const isDev = process.env.NODE_ENV === 'development';
@@ -60,7 +60,7 @@ export function shouldSkipByLanguage(text: string): boolean {
  * @param options 翻译选项
  * @returns 翻译结果的Promise
  */
-export async function translateText(origin: string, context: string = document.title, options: TranslateOptions = {}): Promise<string> {
+export async function translateText(origin: string, _context: string = '', options: TranslateOptions = {}): Promise<string> {
   const {
     maxRetries = 3, 
     retryDelay = 1000, 
@@ -71,6 +71,8 @@ export async function translateText(origin: string, context: string = document.t
   // 本次实际使用的服务：调用方指定的优先（如视频字幕只用机器翻译），否则跟随当前配置
   const currentService = () => options.service ?? config.service;
   const service = currentService();
+  const routeId = config.routeId;
+  const purpose = options.service ? 'subtitle' : 'page';
 
   // 如果目标语言与当前文本语言相同，直接返回原文
   if (!skipLanguageCheck && shouldSkipByLanguage(origin)) {
@@ -91,7 +93,7 @@ export async function translateText(origin: string, context: string = document.t
   const signal = options.signal ?? pageRequests.signal;
   if (signal.aborted) throw new TranslationCancelledError();
 
-  const dedupeKey = keyOf(origin, service);
+  const dedupeKey = JSON.stringify([routeId, purpose, keyOf(origin, service)]);
   const attachWaiter = (entry: InFlightEntry): Promise<string> => {
     return new Promise<string>((resolve, reject) => {
       let settled = false;
@@ -130,83 +132,42 @@ export async function translateText(origin: string, context: string = document.t
   }
 
   const target = config.to;
-  const nativeSettings = servicesType.isNativeAI(service) ? {
-    engine: chromeEngineOf(service), sources: [...config.sourceLanguages], to: config.to,
-  } : undefined;
+  const promptModel = servicesType.isNativeAI(service) && chromeEngineOf(service) === 'prompt';
   const controller = new AbortController();
   const entry: InFlightEntry = { promise: null as unknown as Promise<string>, waiters: 1, controller };
 
   // 使用队列处理翻译请求；相同原文和配置快照的并发请求复用同一任务
   entry.promise = enqueueTranslation(async () => {
-    // 创建翻译任务
-    const translationTask = async (retryCount: number = 0): Promise<string> => {
-      if (controller.signal.aborted) throw new TranslationCancelledError();
-      try {
-        // 原生推理的计时与中止由后台负责，等待跨页面队列时不消耗推理时限。
-        let result: string;
-        if (nativeSettings) {
-          const requestId = crypto.randomUUID();
-          const cancel = () => {
-            void browser.runtime.sendMessage({ type: 'cancelChromeTranslation', requestId }).catch(() => {});
-          };
-          controller.signal.addEventListener('abort', cancel, { once: true });
-          const slowHint = nativeSettings.engine === 'prompt' ? setTimeout(showSlowModelHint, SLOW_MODEL_HINT_DELAY) : undefined;
-          try {
-            const response = await browser.runtime.sendMessage({ context, origin, requestId, timeout, chromeAI: nativeSettings } satisfies TranslateRequest) as ChromeTranslationResponse;
-            if (!response.success) {
-              if (response.cancelled) throw new TranslationCancelledError();
-              throw new Error(response.error);
-            }
-            result = response.result;
-          } finally {
-            clearTimeout(slowHint);
-            controller.signal.removeEventListener('abort', cancel);
-          }
-        } else {
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            result = await Promise.race([
-              browser.runtime.sendMessage({ context, origin, ...(options.service ? { service: options.service } : {}) } satisfies TranslateRequest),
-              new Promise<never>((_, reject) => {
-                timer = setTimeout(() => reject(new Error('翻译请求超时')), timeout);
-              }),
-            ]) as string;
-          } finally { clearTimeout(timer); }
+    const { signal } = controller;
+    const requestId = crypto.randomUUID();
+    const cancel = () => {
+      void browser.runtime.sendMessage({ type: 'cancelTranslation', requestId }).catch(() => {});
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    const slowHint = promptModel ? setTimeout(showSlowModelHint, SLOW_MODEL_HINT_DELAY) : undefined;
+    try {
+      for (let retry = 0; ; retry++) {
+        if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
+        const response = await browser.runtime.sendMessage({
+          type: 'translate', origin, service, purpose, routeId, requestId, timeout,
+        } satisfies TranslateRequest) as TranslationResponse;
+        if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
+        if (!response.success) {
+          if (!response.retryable || retry >= maxRetries) throw new Error(response.error);
+          await new Promise(resolve => setTimeout(resolve, retryDelay));
+          continue;
         }
-
-        if (controller.signal.aborted) throw new TranslationCancelledError();
-        // 如果翻译结果为空或与原文完全相同，直接返回原文
-        if (!result || result === origin) {
-          return origin;
-        }
-
-        // 缓存翻译结果
-        if (useCache && target === config.to && currentService() === service && (!nativeSettings || (servicesType.isNativeAI(currentService())
-          && chromeEngineOf(currentService()) === nativeSettings.engine && config.sourceLanguages.join() === nativeSettings.sources.join() && config.to === nativeSettings.to))) {
+        const result = response.result;
+        if (!result || result === origin) return origin;
+        if (useCache && routeId === config.routeId && target === config.to && currentService() === service) {
           cache.localSet(origin, result, service);
         }
-
         return result;
-      } catch (error) {
-        if (controller.signal.aborted) throw new TranslationCancelledError();
-        // 处理错误，根据重试策略决定是否重试
-        if (!nativeSettings && retryCount < maxRetries) {
-          if (isDev) {
-            console.log(`[翻译API] 翻译失败，${retryCount + 1}/${maxRetries} 次重试，原因:`, error);
-          }
-          
-          // 等待一段时间后重试
-          await new Promise(resolve => setTimeout(resolve, retryDelay));
-          return translationTask(retryCount + 1);
-        }
-        
-        // 超过最大重试次数，抛出异常
-        throw error;
       }
-    };
-
-    // 开始执行翻译任务
-    return translationTask();
+    } finally {
+      clearTimeout(slowHint);
+      signal.removeEventListener('abort', cancel);
+    }
   }, controller.signal).finally(() => {
     if (inFlight.get(dedupeKey) === entry) inFlight.delete(dedupeKey);
   });

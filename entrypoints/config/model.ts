@@ -6,6 +6,8 @@ interface IMapping {
 }
 
 export class Config {
+    // 只在影响外发的字段变动时更新。消息传版本，不传凭据。
+    routeId = 'initial';
     on: boolean; // 是否开启
     autoTranslate: boolean; // 是否即时翻译（全局）
     autoTranslateDomains: string[]; // 始终自动翻译的站点 key 列表（getDomainKey）
@@ -107,4 +109,17 @@ function userRoleFactory(): IMapping {
     let users_role: IMapping = {};
     Object.keys(services).forEach(key => users_role[key] = defaultOption.user_role);
     return users_role;
+}
+
+export function patchConfig(current: Config, patch: Partial<Config>): Config {
+    const next = new Config({ ...current, ...patch });
+    const routeFields: (keyof Config)[] = [
+        'service', 'token', 'model', 'customModel', 'to', 'sourceLanguages', 'proxy', 'custom', 'system_role', 'user_role',
+    ];
+    if (routeFields.some(key => JSON.stringify(next[key]) !== JSON.stringify(current[key]))) {
+        next.routeId = crypto.randomUUID();
+    } else {
+        next.routeId = current.routeId;
+    }
+    return next;
 }

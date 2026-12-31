@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Config } from "../entrypoints/config/model";
+import { Config, patchConfig } from "../entrypoints/config/model";
 import { defaultOption, services } from "../entrypoints/config/option";
 
 const stored = {
@@ -67,6 +67,28 @@ describe("Config — 载入保留服务的配置", () => {
         expect(new Config({ ...chrome, chromeTranslationEngine: 'translator' } as never).service).toBe(services.chromeTranslator);
         expect(new Config(chrome).service).toBe(services.chromeTranslator);
         expect(JSON.stringify(new Config({ ...chrome, chromeTranslationEngine: 'prompt' } as never))).not.toContain('chromeTranslationEngine');
+    });
+
+    it.each(['read', 'json', 'shape'])("配置异常 %s 不用默认值覆盖用户设置", async mode => {
+        const getItem = mode === 'read' ? vi.fn().mockRejectedValue(new Error('读失败'))
+          : vi.fn().mockResolvedValue(mode === 'json' ? 'broken' : '{}');
+        const setItem = vi.fn();
+        vi.stubGlobal('storage', { getItem, setItem, watch: vi.fn() });
+        const { configReady } = await import('../entrypoints/config/config');
+        await configReady;
+        expect(setItem).not.toHaveBeenCalled();
+    });
+
+    it('外发设置改变才更新版本，首次读失败后可恢复', async () => {
+        const c = new Config();
+        expect(patchConfig(c, { style: 7 }).routeId).toBe(c.routeId);
+        expect(patchConfig(c, { token: { custom: 'test' } }).routeId).not.toBe(c.routeId);
+        const getItem = vi.fn().mockRejectedValueOnce(new Error('读失败')).mockResolvedValueOnce(JSON.stringify(stored));
+        vi.stubGlobal('storage', { getItem, watch: vi.fn() });
+        const settings = await import('../entrypoints/config/config');
+        await settings.configReady;
+        expect(settings.configAvailable).toBe(true);
+        expect(settings.config.to).toBe('ja');
     });
 
     it("首次启动与跨上下文更新均处理旧服务配置", async () => {

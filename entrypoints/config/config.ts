@@ -1,56 +1,39 @@
-import { Config } from "@/entrypoints/config/model";
+import { Config } from './model';
 
-// 声明 config 类型, new Config() 会设置好所有默认值
-export let config: Config = new Config();
-export const configReady = loadConfig();
+export const config = new Config();
+export let configAvailable = false;
+let revision = 0;
 
-// 检查从存储中解析出的对象是否是有效的Config对象
-function isConfigObjectValid(obj: any): obj is Config {
-    if (typeof obj !== 'object' || obj === null) {
-        return false;
-    }
-    // 检查一些关键属性是否存在，以判断配置是否有效
-    return 'on' in obj && 'service' in obj && 'to' in obj;
-}
-
-// 异步加载配置并应用
-async function loadConfig() {
+function applyConfig(value: unknown) {
+    // 初次使用只在内存中补齐默认值。损坏的设置保留原样，避免覆盖令牌和偏好。
     try {
-        const value = await storage.getItem('local:config');
-        if (typeof value === 'string' && value.trim().length > 0) {
-            const parsedConfig = JSON.parse(value);
-            if (isConfigObjectValid(parsedConfig)) {
-                // 如果配置有效，合并到当前 config 中
-                Object.assign(config, new Config(parsedConfig));
-                return; // 加载成功，直接返回
-            }
+        const data = value == null ? new Config() : JSON.parse(String(value));
+        if (typeof data?.on !== 'boolean' || typeof data.service !== 'string' || typeof data.to !== 'string') {
+            throw new Error('设置格式有误');
         }
-        // 如果存储中没有配置、配置为空或无效，则将当前带有默认值的 config 对象存入存储
-        await storage.setItem('local:config', JSON.stringify(config));
-    } catch (error) {
-        console.error('Error loading or validating config:', error);
-        // 出错时也尝试保存一次默认配置
+        Object.assign(config, new Config(data));
+        configAvailable = true;
+    } catch {
+        configAvailable = false;
+        config.routeId = crypto.randomUUID();
+    }
+}
+
+async function loadConfig() {
+    const initial = revision;
+    for (let attempt = 0; attempt < 2; attempt++) {
         try {
-            await storage.setItem('local:config', JSON.stringify(new Config()));
-        } catch (saveError) {
-            console.error('Failed to save default config after an error:', saveError);
+            const value = await storage.getItem('local:config');
+            if (initial === revision) applyConfig(value);
+            return;
+        } catch {
+            if (initial !== revision) return;
         }
     }
 }
 
-// 监控配置变化并更新 config
-storage.watch('local:config', (newValue: any, oldValue: any) => {
-    if (typeof newValue === 'string' && newValue.trim().length > 0) {
-        try {
-            const parsedConfig = JSON.parse(newValue);
-            if (isConfigObjectValid(parsedConfig)) {
-                // 如果新的配置有效，更新 config
-                Object.assign(config, new Config(parsedConfig));
-            } else {
-                console.warn('An invalid configuration was detected in storage.watch. Ignoring.');
-            }
-        } catch (error) {
-            console.error('Error parsing new config in storage.watch:', error);
-        }
-    }
+storage.watch('local:config', (value: unknown) => {
+    revision++;
+    applyConfig(value);
 });
+export const configReady = loadConfig();

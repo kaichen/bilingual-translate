@@ -1,55 +1,15 @@
-// 消息模板工具
-import {customModelString, defaultOption} from "../../config/option";
-import {config} from "@/entrypoints/config/config";
+import type { ProviderTask } from '../request';
 
-// openai 格式的消息模板（通用模板）
-export function commonMsgTemplate(origin: string, extraSystem?: string) {
-    // 检测是否使用自定义模型
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
-
-    // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
-    model = model.replace(/（.*）/g, "");
-
-    const baseSystem = config.system_role[config.service] || defaultOption.system_role;
-    const system = extraSystem ? `${baseSystem}\n${extraSystem}` : baseSystem;
-    let user = (config.user_role[config.service] || defaultOption.user_role)
-        .replace('{{to}}', config.to).replace('{{origin}}', origin);
-
+export function commonMsgTemplate(route: ProviderTask['route'], origin: string, extraSystem: string, temperature?: number) {
+    const system = extraSystem ? route.system + '\n' + extraSystem : route.system;
+    // 回调插值避免把原文中的 $&、$$ 等当作替换指令，也不再解释原文内的模板标记。
+    const user = route.user.replace(/{{(to|origin)}}/g, (_, key) => key === 'to' ? route.to : origin);
     return JSON.stringify({
-        'model': model,
-        "temperature": 1.0,
-        'messages': [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': user},
-        ]
-    })
-}
-
-// deepseek
-export function deepseekMsgTemplate(origin: string, extraSystem?: string) {
-    // 检测是否使用自定义模型
-    let model = config.model[config.service] === customModelString ? config.customModel[config.service] : config.model[config.service]
-
-    // 删除模型名称中的中文括号及其内容，如"gpt-4（推荐）" -> "gpt-4"
-    model = model.replace(/（.*）/g, "");
-
-    const baseSystem = config.system_role[config.service] || defaultOption.system_role;
-    const system = extraSystem ? `${baseSystem}\n${extraSystem}` : baseSystem;
-    let user = (config.user_role[config.service] || defaultOption.user_role)
-        .replace('{{to}}', config.to).replace('{{origin}}', origin);
-
-    const payload: any = {
-        'model': model,
-        'messages': [
-            {'role': 'system', 'content': system},
-            {'role': 'user', 'content': user},
-        ]
-    };
-
-    // 如果不是 deepseek-reasoner 模型,则添加 temperature
-    if (model !== 'deepseek-reasoner') {
-        payload.temperature = 0.7;
-    }
-
-    return JSON.stringify(payload);
+        model: route.model,
+        temperature,
+        messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+        ],
+    });
 }

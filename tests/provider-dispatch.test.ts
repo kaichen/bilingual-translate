@@ -3,12 +3,10 @@ import { Config } from "../entrypoints/config/model";
 import { customModelString, services } from "../entrypoints/config/option";
 import { PROVIDERS, urls } from "../entrypoints/providers/registry";
 
-vi.mock("@/entrypoints/config/config", async () => {
-    const { Config } = await import("../entrypoints/config/model");
-    return { config: new Config() };
-});
+import { providerTask } from '../entrypoints/providers/request';
 
-import { config } from "../entrypoints/config/config";
+const config = new Config();
+const task = (origin: string, owner = 'doc') => providerTask(config, config.service, origin, owner, 'page');
 import { _service } from "../entrypoints/providers/service";
 
 const fetchMock = vi.fn();
@@ -36,7 +34,7 @@ describe("provider 分发与请求", () => {
         config.service = services.deepseek;
         config.token[config.service] = "test-token";
         config.model[config.service] = model;
-        expect(await _service[config.service]({ origin: "Hello" })).toBe("译文");
+        expect(await _service[config.service](task("Hello"))).toBe("译文");
         const [url, request] = fetchMock.mock.calls[0];
         expect(url).toBe(urls[services.deepseek]);
         expect(request.headers.Authorization).toBe("Bearer test-token");
@@ -53,7 +51,7 @@ describe("provider 分发与请求", () => {
         config.model[config.service] = customModelString;
         config.customModel[config.service] = "provider/model";
         config.proxy[config.service] = "https://proxy.example/v1/chat/completions";
-        await _service[config.service]({ origin: "Hello" });
+        await _service[config.service](task("Hello"));
         const [url, request] = fetchMock.mock.calls[0];
         expect(url).toBe(config.proxy[config.service]);
         expect(request.headers["X-Title"]).toBe("bilingual translate");
@@ -66,7 +64,7 @@ describe("provider 分发与请求", () => {
         config.token[config.service] = "test-token";
         config.model[config.service] = customModelString;
         config.customModel[config.service] = "local-model";
-        await _service[config.service]({ origin: "Hello" });
+        await _service[config.service](task("Hello"));
         const [url, request] = fetchMock.mock.calls[0];
         expect(url).toBe(config.custom);
         expect(JSON.parse(request.body).model).toBe("local-model");

@@ -1,16 +1,20 @@
-import {services} from "../config/option";
-import microsoft from "./translate/microsoft";
-import google from "./translate/google";
-import chromeTranslator from "./translate/chrome-builtin-ai";
-import {chatServices} from "./llm/chat";
+import { services } from '../config/option';
+import { chromeEngineOf } from './registry';
+import type { ProviderTask } from './request';
+import microsoft from './translate/microsoft';
+import google from './translate/google';
+import { chromeAI } from './translate/chrome-builtin-ai';
+import { chatServices } from './llm/chat';
 
-type ServiceFunction = (message: any) => Promise<any>;
-type ServiceMap = {[key: string]: ServiceFunction;};
+function native({ origin, route, signal, timeout, batchKey }: ProviderTask) {
+    const settings = { engine: chromeEngineOf(route.service), sources: route.sources, to: route.to };
+    return chromeAI.translate(origin, settings, signal, timeout, batchKey);
+}
 
-export const _service: ServiceMap = {
+export const _service: Record<string, (task: ProviderTask) => Promise<string>> = {
     [services.microsoft]: microsoft,
     [services.google]: google,
-    [services.chromeTranslator]: chromeTranslator,
-    [services.chromeGemma]: chromeTranslator,
+    [services.chromeTranslator]: native,
+    [services.chromeGemma]: native,
     ...chatServices,
 };

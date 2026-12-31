@@ -7,7 +7,7 @@ import type { ChromeAISettings } from '../providers/chrome-ai-types';
 export type BackgroundMessage =
     | { type: 'getChromeAIStatus'; settings: ChromeAISettings }
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
-    | { type: 'cancelChromeTranslation'; requestId: string }
+    | { type: 'cancelTranslation'; requestId: string }
     | { type: 'getTranslationState'; tabId: number }
     | { type: 'pageStateChanged'; state?: PageState }
     | { type: 'inputBoxTranslation'; text: string; targetLang: string };
@@ -22,14 +22,15 @@ export type ContentMessage =
 
 export type ExtMessage = BackgroundMessage | ContentMessage;
 
-// 无 type 的普通翻译请求（content → background 默认分支，经 _service 分发）
+export type TranslationPurpose = 'page' | 'subtitle' | 'test';
 export interface TranslateRequest {
-    context: string;
+    type: 'translate';
     origin: string;
-    service?: string; // 指定分发的服务（如视频字幕固定用机器翻译）；缺省用 config.service
-    requestId?: string;
+    service: string;
+    routeId: string;
+    purpose: TranslationPurpose;
+    requestId: string;
     timeout?: number;
-    chromeAI?: ChromeAISettings;
 }
 
 // —— 响应 ——
@@ -69,6 +70,6 @@ export interface InputBoxTranslationResponse {
     error?: string;
 }
 
-export type ChromeTranslationResponse =
+export type TranslationResponse =
     | { success: true; result: string }
-    | { success: false; error: string; cancelled?: boolean };
+    | { success: false; error: string; cancelled?: boolean; retryable?: boolean };

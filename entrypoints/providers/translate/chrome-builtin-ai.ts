@@ -1,11 +1,9 @@
-import { config } from '@/entrypoints/config/config';
-import { chromeEngineOf } from '../registry';
 import { chromeSystemPrompt, PROMPT_BATCH_MAX_SEGMENTS, translateBatchWithPrompt } from '../llm/chrome-prompt';
 import type {
     AIAvailability, DownloadMonitor, ChromeAIAPIs, ChromeAISettings, ChromeAIStatus, NativeDetector,
     NativeLanguageModel, NativeTranslator, PromptLanguages,
 } from '../chrome-ai-types';
-import type { TranslateRequest } from '@/entrypoints/utils/messages';
+
 
 export function chromeLanguage(language: string): string {
     if (language === 'zh-Hans') return 'zh';
@@ -235,12 +233,12 @@ export class ChromeAIService {
         return promise;
     }
 
-    translate(text: string, settings: ChromeAISettings, signal: AbortSignal, timeout = 45_000): Promise<string> {
+    translate(text: string, settings: ChromeAISettings, signal: AbortSignal, timeout = 45_000, scope = ''): Promise<string> {
         validate(settings);
         if (typeof text !== 'string' || !text.trim()) throw new Error('翻译文本不能为空');
         if (settings.engine === 'prompt') {
             return new Promise((resolve, reject) => {
-                this.prompts.push({ text, settings, signal, timeout, resolve, reject });
+                this.prompts.push({ text, settings, signal, timeout, scope, resolve, reject });
                 void this.serial(() => this.drainPrompts());
             });
         }
@@ -278,7 +276,7 @@ export class ChromeAIService {
         const head = live[0];
         if (!head) { this.prompts = []; return; }
         const key = this.key(head.settings);
-        const group = live.filter(item => this.key(item.settings) === key).slice(0, PROMPT_BATCH_MAX_SEGMENTS);
+        const group = live.filter(item => item.scope === head.scope && this.key(item.settings) === key).slice(0, PROMPT_BATCH_MAX_SEGMENTS);
         this.prompts = live.filter(item => !group.includes(item));
 
         const controller = new AbortController();
@@ -322,6 +320,7 @@ export class ChromeAIService {
 }
 
 interface PromptRequest {
+    scope: string;
     text: string;
     settings: ChromeAISettings;
     signal: AbortSignal;
@@ -331,9 +330,3 @@ interface PromptRequest {
 }
 
 export const chromeAI = new ChromeAIService(() => globalThis as ChromeAIAPIs);
-
-export default async function chromeTranslator(message: TranslateRequest): Promise<string> {
-    return chromeAI.translate(message.origin, message.chromeAI || {
-        engine: chromeEngineOf(config.service), sources: config.sourceLanguages, to: config.to,
-    }, new AbortController().signal, message.timeout);
-}

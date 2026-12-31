@@ -1,5 +1,5 @@
 import type {SiteRule} from "./index";
-import {DEFAULT_SELECT_STYLE, debugLog, isSpecialContent} from "./shared";
+import {debugLog, isSpecialContent} from "./shared";
 
 const X_TRANSLATION_SELECTOR = [
     "[data-testid='tweetText']",
@@ -16,7 +16,7 @@ export const xRule: SiteRule = {
     selector: X_TRANSLATION_SELECTOR,
     ignoreSelector: "header, nav, [role='button'], [data-testid='videoPlayer'], [data-testid^='tweetTextarea'], [data-testid='sidebarColumn'], [data-testid='tweetTextarea_0'], [data-testid='User-Name'], [data-testid='UserName'], [data-testid='reply'], [data-testid='retweet'], [data-testid='like'], [data-testid='bookmark'], [data-testid='share'], [data-testid='caret'], [data-testid='app-bar-close'], [aria-label='Timeline: Trending now'], [aria-label='Who to follow']",
     autoScan: false,
-    selectStyle: DEFAULT_SELECT_STYLE,
+    expand: 'self',
     skipNode: shouldSkipTwitterElement,
 };
 

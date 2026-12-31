@@ -167,7 +167,7 @@ export interface TranslateOptions {
   timeout?: number;
   /** 是否使用缓存 */
   useCache?: boolean;
-  /** 调用方已用 shouldSkipByLanguage 判断过原文（传入的可能是 HTML），不再重复检测 */
+  /** 调用方已用 shouldSkipByLanguage 判断过原文（传入的可能包含节点编号），不再重复检测 */
   skipLanguageCheck?: boolean;
   /** 指定本次使用的翻译服务（缓存键、请求分发都按它）；缺省用 config.service */
   service?: string;

@@ -70,7 +70,7 @@ describe('阅读时的异步回填', () => {
   it('关闭缓存时仅译文也能再次触发还原，原链接仍是同一节点', async () => {
     config.display = 0;
     const link = document.querySelector('a');
-    request.mockResolvedValue('晴日读森林。');
+    request.mockResolvedValue('晴日读⟦1⟧森林⟦/1⟧。');
     await translate();
     expect(paragraph().textContent).toBe('晴日读森林。');
     await translate();

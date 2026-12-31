@@ -1,8 +1,6 @@
 // 调试相关
 const isDev = process.env.NODE_ENV === 'development';
 
-export const DEFAULT_SELECT_STYLE = "-webkit-line-clamp: unset; max-height: none; height: auto;";
-
 /**
  * 调试日志函数，只在开发模式下输出
  * @param type 日志类型

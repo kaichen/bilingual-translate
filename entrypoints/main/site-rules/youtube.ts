@@ -1,7 +1,5 @@
 import type {SiteRule} from "./index";
-import {DEFAULT_SELECT_STYLE, debugLog, isSpecialContent} from "./shared";
-
-const parser = new DOMParser();
+import {debugLog, isSpecialContent} from "./shared";
 
 export const youtubeLiveChatRule: SiteRule = {
     pattern: "www.youtube.com/live_chat",
@@ -25,51 +23,9 @@ export const youtubeRule: SiteRule = {
         "yt-formatted-string",
     ],
     ignoreSelector: "aside, button, footer, form, header, pre, mark, nav, #player, #container, .caption-window, .ytp-settings-menu, #kiss-youtube-subtitle-list-container, #fl-youtube-subtitle",
-    selectStyle: DEFAULT_SELECT_STYLE,
-    parentStyle: DEFAULT_SELECT_STYLE,
-    grandStyle: DEFAULT_SELECT_STYLE,
+    expand: 'ancestors',
     skipNode: shouldSkipYouTubeElement,
-    replace: youtubeReplace,
 };
-
-// 译文回填：保留 YouTube yt-formatted-string 的链接/格式结构（原 replaceCompatFn['youtube.com']，挂在 rule.replace）
-export function youtubeReplace(node: any, text: any) {
-    // 使用DOMParser解析翻译后的HTML
-    const doc = parser.parseFromString(text, 'text/html');
-    const newNode = doc.body.firstChild as HTMLElement;
-
-    // 针对YouTube特有的格式化字符串进行特殊处理
-    if (node.tagName.toLowerCase() === 'yt-formatted-string') {
-        // 尝试保留原有的属性和样式
-        if (node.hasAttribute('has-link-only_')) {
-            node.innerHTML = newNode.innerHTML;
-            return;
-        }
-
-        // 处理具有特殊格式的内容
-        if (node.querySelector('a') || node.querySelector('span')) {
-            const links = node.querySelectorAll('a');
-            const spans = node.querySelectorAll('span');
-
-            if (links.length > 0 || spans.length > 0) {
-                const tempDiv = document.createElement('div');
-                tempDiv.innerHTML = newNode.innerHTML;
-
-                node.childNodes.forEach((child: Node) => {
-                    if (child.nodeType === Node.ELEMENT_NODE) {
-                        if (child.nodeName.toLowerCase() === 'a' || child.nodeName.toLowerCase() === 'span') {
-                            (child as HTMLElement).textContent = tempDiv.textContent || '';
-                        }
-                    }
-                });
-                return;
-            }
-        }
-    }
-
-    // 默认处理：直接替换innerHTML
-    node.innerHTML = newNode.innerHTML;
-}
 
 /**
  * 判断是否应该跳过YouTube网站上的特定元素

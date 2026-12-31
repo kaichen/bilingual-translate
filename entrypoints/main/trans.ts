@@ -1,25 +1,22 @@
 import { checkConfig } from "../config/check";
 import { skipNode } from "./skip";
 import { options } from "../config/option";
-import { chromeEngineOf, servicesType } from "@/entrypoints/providers/registry";
+import { applyTranslation, captureSegment, isText, plainTranslation, splitSegment, stillCurrent } from './segments';
 import { insertFailedTip, insertLoadingSpinner } from "../ui/icon";
 import { styles } from "@/entrypoints/utils/constant";
 import {
-    beautyHTML,
     collectTranslationTargets,
     getTranslationTargetSourceKey,
-    getTranslationTargetSourceText,
     grabInlineActionTarget,
     grabTranslationTarget,
     isUntranslatedResult,
     insertTranslationNodeForTarget,
-    LLMStandardHTML,
     resetTranslationTargetDom,
     SOURCE_KEY_ATTR,
     type TranslationTarget
 } from "@/entrypoints/main/dom";
 import { throttle } from "@/entrypoints/utils/common";
-import { getMainDomain, getSiteRule } from "@/entrypoints/main/site-rules";
+import { getMainDomain } from "@/entrypoints/main/site-rules";
 import { config } from "@/entrypoints/config/config";
 import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
@@ -27,9 +24,7 @@ import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/en
 let hoverTimer: any; // 鼠标悬停计时器
 let generation = 0; // 还原后忽略上一轮的异步结果
 let startedAt = -Infinity;
-let originalNodes = new WeakMap<Element, Node[]>();
-const textChanges = new Map<Text, { origin: string; translation: string }>();
-export let originalContents = new Map(); // 保存原始内容
+const singleEdits = new Map<Node, () => void>();
 let isAutoTranslating = false; // 控制是否继续翻译新内容
 let observer: IntersectionObserver | null = null; // 保存观察器实例
 let mutationObserver: MutationObserver | null = null; // 保存 DOM 变化观察器实例
@@ -124,28 +119,18 @@ const X_SHOW_MORE_EXCLUDED_SELECTOR = [
 
 let nodeIdCounter = 0; // 节点ID计数器
 
-function rememberOriginal(node: Element) {
-    const id = 'bt-node-' + nodeIdCounter++;
-    node.setAttribute(TRANSLATED_ATTR, 'true');
-    node.setAttribute(TRANSLATED_ID_ATTR, id);
-    node.setAttribute('data-bt-single', '');
-    originalContents.set(id, node.innerHTML);
-    // 保留原节点及其事件，不用序列化后的 HTML 重建可交互的链接。
-    originalNodes.set(node, Array.from(node.childNodes));
+function undoSingle(key: Node) {
+    singleEdits.get(key)?.();
+    singleEdits.delete(key);
 }
 
 function restoreElement(node: Element) {
-    const id = node.getAttribute(TRANSLATED_ID_ATTR);
-    const nodes = originalNodes.get(node);
-    if (nodes) node.replaceChildren(...nodes);
-    else if (id && originalContents.has(id)) node.innerHTML = originalContents.get(id);
-    if (id) originalContents.delete(id);
-    originalNodes.delete(node);
+    undoSingle(node);
     node.removeAttribute(TRANSLATED_ATTR);
     node.removeAttribute(TRANSLATED_ID_ATTR);
     node.removeAttribute(SOURCE_KEY_ATTR);
     node.removeAttribute('data-bt-single');
-    node.classList.remove('bilingual-translate-bilingual', 'bilingual-translate-failure');
+    node.classList.remove('bilingual-translate-bilingual', 'bilingual-translate-failure', 'bt-expand', 'bt-expand-parents');
 }
 
 // 同步拆除本轮标记。迟到的请求、悬停定时器和展开回调不能影响下一轮。
@@ -168,12 +153,8 @@ export function restoreOriginalContent() {
 
     document.querySelectorAll('[data-bt-translated="true"], .bilingual-translate-bilingual, .bilingual-translate-failure').forEach(restoreElement);
     document.querySelectorAll('.bilingual-translate-bilingual-content, .bilingual-translate-loading, .bilingual-translate-retry-wrapper, style[data-bt-temp-style]').forEach(el => el.remove());
-    for (const [node, change] of textChanges) {
-        if (node.data === change.translation) node.data = change.origin;
-    }
-    textChanges.clear();
-    originalContents.clear();
-    originalNodes = new WeakMap();
+    for (const undo of singleEdits.values()) undo();
+    singleEdits.clear();
     nodeIdCounter = 0;
 }
 
@@ -182,7 +163,7 @@ export function pageResults() {
         active: isAutoTranslating,
         // 首轮 IntersectionObserver 在布局后才运行，避免瞬间闪出空状态。
         busy: performance.now() - startedAt < 300 || !!document.querySelector('.bilingual-translate-loading'),
-        completed: document.querySelectorAll('.bilingual-translate-bilingual-content, [data-bt-single]').length + textChanges.size,
+        completed: document.querySelectorAll('.bilingual-translate-bilingual-content').length + singleEdits.size,
         failed: document.querySelectorAll('.bilingual-translate-retry-wrapper').length,
     };
 }
@@ -509,11 +490,8 @@ function resetTranslatedTarget(target: TranslationTarget) {
     const keyNode = getTargetKeyNode(target);
     const oldSourceKey = processedTargetSourceKeys.get(keyNode);
 
-    if (target.kind === 'element') {
-        const oldNodeId = target.element.getAttribute(TRANSLATED_ID_ATTR);
-        if (oldNodeId) originalContents.delete(oldNodeId);
-    }
-
+    undoSingle(keyNode);
+    if (target.kind === 'element') target.element.removeAttribute('data-bt-single');
     resetTranslationTargetDom(target, oldSourceKey);
     processedTargetSourceKeys.delete(keyNode);
 }
@@ -629,38 +607,43 @@ export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0)
 }
 
 // 点击、悬停、全文和重试共用一个提交点。只在请求仍属于该段原文时回填。
-async function translateTarget(target: TranslationTarget, priority: 'interactive' | 'visible' = 'interactive') {
+async function translateTarget(target: TranslationTarget, priority: 'interactive' | 'visible' = 'interactive', forceSingle = false) {
     const node = target.host as HTMLElement;
-    const single = config.display === styles.singleTranslation;
+    const single = forceSingle || config.display === styles.singleTranslation;
+    const segment = captureSegment(target);
     const key = getTranslationTargetSourceKey(target);
     markTargetProcessing(target, key);
-    if ((single && target.kind !== 'element') || shouldSkipByLanguage(key)) return;
+    if (!segment.source || shouldSkipByLanguage(segment.source)) return;
 
     const session = generation;
-    const ai = servicesType.isAI(config.service) || (servicesType.isNativeAI(config.service) && chromeEngineOf(config.service) === 'prompt');
-    const origin = single ? (ai ? LLMStandardHTML(node) : node.innerHTML) : getTranslationTargetSourceText(target);
     const anchor = target.kind === 'node-group' ? target.anchor : undefined;
     const spinner = insertLoadingSpinner(node, anchor);
-    const current = () => session === generation && target.anchor.isConnected && spinner.isConnected
-        && getTranslationTargetSourceKey(target) === key;
+    const current = () => session === generation && spinner.isConnected && stillCurrent(target, segment);
     try {
-        const result = await translateText(origin, '', { skipLanguageCheck: true, priority });
-        if (!current() || isUntranslatedResult(origin, result)) return;
+        let result = '';
+        for (const part of splitSegment(segment.text)) {
+            const text = part.trim();
+            const translated = text ? await translateText(text, '', { skipLanguageCheck: true, priority }) : '';
+            if (!current()) return;
+            result += part.replace(text, () => translated);
+        }
+        if (isUntranslatedResult(segment.text, result)) return;
         spinner.remove();
-        if (single) {
-            const text = beautyHTML(result);
-            if (isUntranslatedResult(origin, text)) return;
-            rememberOriginal(node);
-            const replace = getSiteRule()?.replace;
-            if (replace) {
-                const shell = node.cloneNode(false) as HTMLElement;
-                shell.innerHTML = text;
-                node.replaceChildren(...Array.from(node.childNodes, child => child.cloneNode(true)));
-                replace(node, shell.outerHTML);
-            } else node.innerHTML = text;
-            node.setAttribute(SOURCE_KEY_ATTR, getTranslationTargetSourceKey(target));
+        const plain = plainTranslation(segment, result);
+        if (!plain) return;
+        const undo = single && applyTranslation(segment, result);
+        if (undo) {
+            singleEdits.set(getTargetKeyNode(target), undo);
+            markTargetProcessing(target, getTranslationTargetSourceKey(target));
+            if (target.kind === 'element') {
+                node.setAttribute(TRANSLATED_ATTR, 'true');
+                node.setAttribute(TRANSLATED_ID_ATTR, 'bt-node-' + nodeIdCounter++);
+                node.setAttribute('data-bt-single', '');
+                node.setAttribute(SOURCE_KEY_ATTR, getTranslationTargetSourceKey(target));
+            }
         } else {
-            const content = createBilingualContentNode(result);
+            // 丢号、错配和 HTML 响应只作纯文本对照，保留原段和交互。
+            const content = createBilingualContentNode(plain);
             content.setAttribute(SOURCE_KEY_ATTR, key);
             insertTranslationNodeForTarget(target, content);
             if (target.kind === 'element') {
@@ -671,37 +654,25 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
     } catch (error) {
         if (!current() || error instanceof TranslationCancelledError) return;
         insertFailedTip(node, String(error), async () => {
-            if (await checkConfig() && session === generation && target.anchor.isConnected) void translateTarget(target);
+            if (await checkConfig() && session === generation && target.anchor.isConnected) void translateTarget(target, 'interactive', forceSingle);
         }, anchor);
     } finally {
         spinner.remove();
     }
 }
 
-// 混排容器的首行只替换该文本节点，保留其他控件及页面自己的编辑。
-export const handleBtnTranslation = throttle(async (node: HTMLElement | Text) => {
-    if (node instanceof Text && textChanges.has(node)) {
-        const saved = textChanges.get(node)!;
-        if (node.data === saved.translation) node.data = saved.origin;
-        textChanges.delete(node);
+// 混排首行和按钮也复用正文的提取、校验与撤销逻辑。
+export const handleBtnTranslation = throttle((node: HTMLElement | Text) => {
+    if (!node.isConnected || !node.parentElement) return;
+    if (singleEdits.has(node)) {
+        undoSingle(node);
+        processedTargetSourceKeys.delete(node);
         return;
     }
-    const origin = node instanceof Text ? node.data : node.innerText;
-    const session = generation;
-    try {
-        const text = await translateText(origin, '', { priority: 'interactive' });
-        if (session !== generation || !node.isConnected || isUntranslatedResult(origin, text)) return;
-        if (node instanceof Text) {
-            if (node.data !== origin) return;
-            textChanges.set(node, { origin, translation: text });
-            node.data = text;
-        } else if (node.innerText === origin) {
-            rememberOriginal(node);
-            node.innerText = text;
-        }
-    } catch (error) {
-        if (!(error instanceof TranslationCancelledError)) console.warn('局部翻译失败');
-    }
+    const target: TranslationTarget = isText(node)
+        ? { kind: 'node-group', host: node.parentElement, anchor: node, nodes: [node] }
+        : { kind: 'element', host: node, element: node, anchor: node, nodes: [node] };
+    void translateTarget(target, 'interactive', true);
 }, 250);
 
 // config.style 对应的展示样式 class（无样式/未匹配则 undefined）

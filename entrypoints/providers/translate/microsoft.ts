@@ -70,7 +70,7 @@ const microsoft = batchProvider({
     size: MICROSOFT_BATCH_MAX_ITEMS, chars: MICROSOFT_BATCH_MAX_CHARS, delay: MICROSOFT_BATCH_WINDOW_MS,
     async send({ route, signal }, collect) {
         const url = 'https://api-edge.cognitive.microsofttranslator.com/translate?from=&to=' +
-            encodeURIComponent(route.to) + '&api-version=3.0&includeSentenceLength=true&textType=html';
+            encodeURIComponent(route.to) + '&api-version=3.0&includeSentenceLength=true&textType=plain';
         for (let refresh = 0; ; refresh++) {
             const jwt = await getJwtToken(refresh ? '' : route.token, signal);
             const headers: Record<string, string> = {

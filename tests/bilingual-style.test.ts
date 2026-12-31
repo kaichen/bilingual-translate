@@ -62,7 +62,6 @@ vi.mock("@/entrypoints/translate/translateApi", () => ({
 
 import {
   createBilingualContentNode,
-  originalContents,
   restoreOriginalContent,
 } from "../entrypoints/main/trans";
 
@@ -76,7 +75,6 @@ function cssBlock(selector: string) {
 describe("bilingual translation text styling", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
-    originalContents.clear();
   });
 
   it("puts display styles on the inner text span instead of the translation container", () => {
@@ -95,7 +93,6 @@ describe("bilingual translation text styling", () => {
     document.body.innerHTML = `
       <p data-bt-translated="true" data-bt-node-id="bt-node-1" data-bt-source-key="Original text.">Changed text.</p>
     `;
-    originalContents.set("bt-node-1", "Original text.");
 
     const translationNode = createBilingualContentNode("译文内容");
     translationNode.setAttribute(SOURCE_KEY_ATTR, "Original text.");
@@ -104,8 +101,8 @@ describe("bilingual translation text styling", () => {
     restoreOriginalContent();
 
     expect(document.querySelector(".bilingual-translate-bilingual-content")).toBeNull();
-    expect(document.querySelector("p")?.textContent).toBe("Original text.");
-    expect(originalContents.size).toBe(0);
+    expect(document.querySelector("p")?.textContent).toBe("Changed text.");
+    expect(document.querySelector("[data-bt-translated]")).toBeNull();
   });
 
   it("uses text decoration rather than borders for underline display styles", () => {

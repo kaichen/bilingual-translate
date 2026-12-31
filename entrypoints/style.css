@@ -97,6 +97,20 @@
 }
 
 /* 双语模式，block 强制换行、inline-block 自适应换行 */
+/* 只有显示对照译文才展开。移除标记后自动恢复页面当下的样式。 */
+.bilingual-translate-bilingual,
+:has(> .bt-expand-parents),
+:has(> * > .bt-expand-parents) {
+    -webkit-line-clamp: unset !important;
+    max-height: none !important;
+}
+
+.bt-expand, .bt-expand-parents,
+:has(> .bt-expand-parents),
+:has(> * > .bt-expand-parents) {
+    height: auto !important;
+}
+
 .bilingual-translate-bilingual-content {
     display: block; /* 设置为块级元素，强制换行 */
     word-break: break-word; /* 允许在单词内断行，避免超出容器边界 */

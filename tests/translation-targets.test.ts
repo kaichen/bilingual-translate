@@ -200,14 +200,14 @@ describe("translation target normalization", () => {
     expect(paragraphTarget && paragraphTarget.kind === "element" ? paragraphTarget.element : null).toBe(paragraph);
   });
 
-  it("keeps non-X long text guarded by the generic length limit", () => {
+  it("keeps long article paragraphs for bounded text translation", () => {
     const paragraph = document.createElement("p");
     paragraph.textContent = `Generic article text. ${"Zero data retention options remain available for careful teams. ".repeat(90)}`.trim();
     document.body.append(paragraph);
 
     expect(paragraph.textContent.length).toBeGreaterThan(4096);
-    expect(collectTranslationTargets(document.body)).toEqual([]);
-    expect(grabAllNode(document.body)).toEqual([]);
+    expect(collectTranslationTargets(document.body)).toHaveLength(1);
+    expect(grabAllNode(document.body)).toEqual([paragraph]);
   });
 
   it("treats only non-article <header>/<footer> as page chrome to skip (article 内的放行)", () => {

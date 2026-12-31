@@ -41,5 +41,5 @@ export function buildKey(message: string, c: CacheKeyParams): string {
     const settings = servicesType.isAI(service) ? [
         model, endpoint, c.system_role?.[service] || defaultOption.system_role, c.user_role?.[service] || defaultOption.user_role,
     ] : [];
-    return [CACHE_PREFIX, 'v3', service, version, hashText(JSON.stringify([sources, c.to, settings, message]))].join('_');
+    return [CACHE_PREFIX, 'v4', service, version, hashText(JSON.stringify([sources, c.to, settings, message]))].join('_');
 }

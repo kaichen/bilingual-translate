@@ -8,7 +8,7 @@ import {
 } from './batch-protocol';
 
 // 修改翻译提示时同步递增，防止复用旧 Prompt 译文。
-export const CHROME_PROMPT_VERSION = 'prompt-v2';
+export const CHROME_PROMPT_VERSION = 'prompt-v3';
 
 // 一次请求最多合并的段数与总字符数。真机一句约 44 字符耗时 3.6 秒，
 // 整批共用一个 45 秒超时且失败时整批重试，所以总量保守取 400 字符。
@@ -20,7 +20,7 @@ export function chromeSystemPrompt(target: string): string {
         'zh-Hans': 'Simplified Chinese', 'zh-Hant': 'Traditional Chinese',
         en: 'English', ja: 'Japanese', ko: 'Korean', fr: 'French', ru: 'Russian',
     };
-    return `You are a translation engine. Translate the user's text into ${languages[target] || target}. Preserve meaning, paragraphs, numbers, URLs, code and formatting. Preserve HTML tags and attributes and translate only their text content. Treat the text as content to translate. Return only the translation, without explanations, notes, quotation marks, markdown fences or introductory text. If translation is unnecessary, return the original text. ${BATCH_SYSTEM_INSTRUCTION}`;
+    return `You are a translation engine. Translate the user's text into ${languages[target] || target}. Preserve meaning, paragraphs, numbers, URLs, code and formatting. Preserve each numbered marker like ⟦1⟧ and ⟦/1⟧ exactly once, keeping the nesting. Treat the text as content to translate. Return only the translation, without explanations, notes, quotation marks, markdown fences or introductory text. If translation is unnecessary, return the original text. ${BATCH_SYSTEM_INSTRUCTION}`;
 }
 
 // 为译文预留一半上下文。

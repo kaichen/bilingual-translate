@@ -7,7 +7,7 @@ import {
   type SiteRule,
 } from "../entrypoints/main/site-rules";
 
-// 站点规则注册表迁移的黄金快照：锁定 selectCompatFn → 数据(select[]) + skipNode/replace 逃生舱的等价行为。
+// 站点规则注册表迁移的黄金快照：锁定 selectCompatFn → 数据(select[]) + skipNode 逃生舱的等价行为。
 // 现有 reddit-compat / x-compat 已覆盖 reddit/x；本文件补迁移改动最大的其余站点。
 
 function ruleFor(url: string): SiteRule {
@@ -29,9 +29,9 @@ describe("site-rule registry — 注册表数据不变量", () => {
     }
   });
 
-  it("youtube 保留 replace（译文回填）+ skipNode（控制区跳过）两个逃生舱", () => {
+  it("YouTube 在显示译文后展开父元素，控制区仍跳过", () => {
     const yt = getSiteRule("https://www.youtube.com/watch?v=abc");
-    expect(typeof yt?.replace).toBe("function");
+    expect(yt?.expand).toBe('ancestors');
     expect(typeof yt?.skipNode).toBe("function");
   });
 

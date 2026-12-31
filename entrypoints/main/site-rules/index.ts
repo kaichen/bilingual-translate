@@ -20,11 +20,8 @@ export interface SiteRule {
     autoScan?: boolean;
     // 命令式跳过逃生舱：select 表达不了的启发式跳过（原 shouldSkip*）。仅在 selectSiteRuleNode 单节点路径生效。
     skipNode?: (node: any) => boolean;
-    // 译文回填逃生舱：需要保留原节点结构时的自定义写回（原 replaceCompatFn）。
-    replace?: (node: any, text: any) => void;
-    selectStyle?: string;
-    parentStyle?: string;
-    grandStyle?: string;
+    // 仅在插入对照译文时通过 CSS 解除截断。
+    expand?: 'self' | 'ancestors';
 }
 
 // selector 归一为字符串数组：string → [string]，数组原样，空值 → []
@@ -36,7 +33,7 @@ export function selectorList(selector?: string | string[]): string[] {
 const DEFAULT_IGNORE_SELECTOR = "button, footer, pre, mark, nav, svg, #fl-youtube-subtitle, img[src*='.svg'], [class*='logo'] svg, [id*='logo'] svg";
 
 // 站点规则注册表（单一真相源）。selector 为数组时：首项是全局批量扫描选择器，
-// 整个数组是 hover 单节点上卷链（按序优先）。命令式跳过走 skipNode，译文回填走 replace。
+// 整个数组是 hover 单节点上卷链（按序优先）。命令式跳过走 skipNode。
 export const siteRules: SiteRule[] = [
     {
         pattern: "en.wikipedia.org",
@@ -152,23 +149,6 @@ function safeQuerySelectorAll(root: Element | Document | DocumentFragment, selec
     }
 }
 
-function appendCssText(node: Element | null | undefined, cssText?: string): void {
-    if (!(node instanceof HTMLElement) || !cssText?.trim()) return;
-    const existing = node.getAttribute("style") || "";
-    if (existing.includes(cssText)) return;
-    node.style.cssText = `${existing}${existing.trim().endsWith(";") || !existing.trim() ? "" : ";"}${cssText}`;
-}
-
-export function applySiteRuleStyles(node: Element, rule: SiteRule | undefined = getSiteRule()): Element {
-    if (!rule) return node;
-
-    appendCssText(node, rule.selectStyle);
-    appendCssText(node.parentElement, rule.parentStyle);
-    appendCssText(node.parentElement?.parentElement, rule.grandStyle);
-
-    return node;
-}
-
 export function isIgnoredBySiteRule(node: Element, rule: SiteRule | undefined = getSiteRule()): boolean {
     let selector: string;
     if (!rule) {
@@ -256,12 +236,12 @@ function addSiteRuleNode(nodes: Set<Element>, node: Element, rule: SiteRule): vo
     const segments = getSiteRuleSegments(node, rule);
 
     if (segments.length) {
-        segments.forEach(segment => nodes.add(applySiteRuleStyles(segment, rule)));
+        segments.forEach(segment => nodes.add(segment));
         return;
     }
 
     if (!isIgnoredBySiteRule(node, rule)) {
-        nodes.add(applySiteRuleStyles(node, rule));
+        nodes.add(node);
     }
 }
 
@@ -281,7 +261,7 @@ export function querySiteRuleNodes(rootNode: Node, rule: SiteRule | undefined = 
             isWithinSiteRuleSelector(root, rule) &&
             !isIgnoredBySiteRule(root, rule)
         ) {
-            nodes.add(applySiteRuleStyles(root, rule));
+            nodes.add(root);
         }
 
         if (safeMatches(root, selector) && !isIgnoredBySiteRule(root, rule)) {
@@ -321,7 +301,7 @@ export function selectSiteRuleNode(node: Element, rule: SiteRule | undefined = g
         ) {
             const nestedSegments = getSiteRuleSegments(segment, rule);
             if (nestedSegments.length && !nestedSegments.includes(segment)) return false;
-            return applySiteRuleStyles(segment, rule);
+            return segment;
         }
     }
 
@@ -330,7 +310,7 @@ export function selectSiteRuleNode(node: Element, rule: SiteRule | undefined = g
         const matched = safeMatches(node, selector) ? node : safeClosest(node, selector);
         if (!matched) continue;
         if (getSiteRuleSegments(matched, rule).length) return false;
-        return applySiteRuleStyles(matched, rule);
+        return matched;
     }
 
     return false;

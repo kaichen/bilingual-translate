@@ -1,13 +1,11 @@
 import {
-    applySiteRuleStyles,
-    getMainDomain,
     getSiteRule,
     getSiteRuleRoots,
     isIgnoredBySiteRule,
     querySiteRuleNodes,
     selectSiteRuleNode
 } from "@/entrypoints/main/site-rules";
-import { sanitizeTranslatedHtml } from "@/entrypoints/main/sanitize";
+import { captureSegment, isText, TRANSLATION_UI_SELECTOR } from './segments';
 
 // 直接翻译的标签集合（块级元素）
 const directSet = new Set([
@@ -44,20 +42,7 @@ export const inlineSet = new Set([
 export const SOURCE_KEY_ATTR = 'data-bt-source-key';
 const TRANSLATED_ATTR = 'data-bt-translated';
 const TRANSLATED_ID_ATTR = 'data-bt-node-id';
-const TRANSLATION_UI_SELECTOR = [
-    '.bilingual-translate-bilingual-content',
-    '.bilingual-translate-bilingual-text',
-    '.bilingual-translate-loading',
-    '.bilingual-input-tooltip',
-    '.bilingual-translate-toast',
-    '.bilingual-translate-retry-wrapper',
-    '.bilingual-translate-failure',
-].join(', ');
 const MIN_TRANSLATABLE_TEXT_LENGTH = 3;
-const MAX_TRANSLATABLE_TEXT_LENGTH = 3072;
-const MAX_TRANSLATABLE_OUTER_HTML_LENGTH = 4096;
-const MAX_X_TWEET_TEXT_LENGTH = 8192;
-const MAX_X_TWEET_OUTER_HTML_LENGTH = 12288;
 
 export type TranslationTarget =
     | {
@@ -104,23 +89,8 @@ export function getTranslationTargetText(target: TranslationTarget): string {
         .trim();
 }
 
-function extractSourceText(node: Node): string {
-    if (node.nodeType === Node.TEXT_NODE) return node.nodeValue || '';
-    if (!(node instanceof Element)) return '';
-    if (node.matches(TRANSLATION_UI_SELECTOR)) return '';
-    let text = '';
-    for (let child = node.firstChild; child; child = child.nextSibling) {
-        text += extractSourceText(child);
-    }
-    return text;
-}
-
 export function getTranslationTargetSourceText(target: TranslationTarget): string {
-    if (target.kind === 'node-group') {
-        return getTranslationTargetText(target);
-    }
-
-    return extractSourceText(target.element).trim();
+    return captureSegment(target, false).source;
 }
 
 export function getTranslationTargetSourceKey(target: TranslationTarget): string {
@@ -139,7 +109,7 @@ export function resetTranslationTargetDom(target: TranslationTarget, sourceKey?:
         target.element.removeAttribute(TRANSLATED_ATTR);
         target.element.removeAttribute(TRANSLATED_ID_ATTR);
         target.element.removeAttribute(SOURCE_KEY_ATTR);
-        target.element.classList.remove('bilingual-translate-bilingual');
+        target.element.classList.remove('bilingual-translate-bilingual', 'bilingual-translate-failure', 'bt-expand', 'bt-expand-parents');
         return;
     }
 
@@ -159,7 +129,8 @@ export function insertTranslationNodeForTarget(target: TranslationTarget, transl
 
     if (target.kind === 'element') {
         target.element.classList.add('bilingual-translate-bilingual');
-        smashTruncationStyle(target.element);
+        const expand = getSiteRule()?.expand;
+        if (expand) target.element.classList.add(expand === 'ancestors' ? 'bt-expand-parents' : 'bt-expand');
         target.element.appendChild(translationNode);
         return;
     }
@@ -195,7 +166,7 @@ function getRawTranslatableElements(rootNode: Node): Element[] {
                 acceptNode: (node: Node): number => {
                     if (isInTranslationUi(node)) return NodeFilter.FILTER_REJECT;
 
-                    if (node instanceof Text) return NodeFilter.FILTER_ACCEPT;
+                    if (isText(node)) return NodeFilter.FILTER_ACCEPT;
 
                     if (!(node instanceof Element)) return NodeFilter.FILTER_SKIP;
 
@@ -381,7 +352,6 @@ function isValidNodeGroup(nodes: Node[]): boolean {
 function shouldSkipText(text: string): boolean {
     const normalizedText = text.trim();
     return normalizedText.length < MIN_TRANSLATABLE_TEXT_LENGTH ||
-        normalizedText.length > MAX_TRANSLATABLE_TEXT_LENGTH ||
         isNonLinguisticText(normalizedText) ||
         isNumericContent(normalizedText) ||
         isUserIdentifier(normalizedText) ||
@@ -397,7 +367,7 @@ export function grabNode(node: any): any {
     if (isInTranslationUi(node)) return false;
 
     // 对于 Text 节点，尝试找到其可翻译的父节点
-    if (node instanceof Text) {
+    if (isText(node)) {
         const parentOrSelf = findTranslatableParent(node);
         if (parentOrSelf && parentOrSelf !== node) {
             return parentOrSelf;
@@ -412,7 +382,7 @@ export function grabNode(node: any): any {
     // 1. 快速过滤：跳过不需要翻译的节点
     if (shouldSkipNode(node, curTag)) return false;
 
-    // 站点规则统一分发：skipNode/ignore 判跳过 → select[] 按序上卷 → applyStyles（单路，原双路 + selectCompatFn + preferRule 已合并）
+    // 站点规则统一分发：skipNode/ignore 判跳过 → select[] 按序上卷
     const siteRule = getSiteRule(location.href);
     const siteRuleResult = selectSiteRuleNode(node, siteRule);
     if (siteRuleResult && typeof siteRuleResult === 'object' && 'skip' in siteRuleResult && siteRuleResult.skip === true) {
@@ -423,7 +393,7 @@ export function grabNode(node: any): any {
     if (siteRule?.autoScan === false) return false;
 
     // 3. 直接翻译：块级元素
-    if (directSet.has(curTag)) return applySiteRuleStyles(node, siteRule);
+    if (directSet.has(curTag)) return node;
 
     // 4. 按钮与非块级 div/label 的首行文本由悬停路径 grabInlineActionTarget 单独处理，grabNode 保持纯查询无副作用
     if (isButton(node, curTag)) {
@@ -433,7 +403,7 @@ export function grabNode(node: any): any {
     // 5. 内联元素处理：向上查找合适的父节点
     if (isInlineElement(node, curTag)) {
         const parent = findTranslatableParent(node);
-        return parent ? applySiteRuleStyles(parent, siteRule) : parent;
+        return parent;
     }
 
     // 6. 首行文本处理：纯查询路径不触发翻译
@@ -447,7 +417,7 @@ export function grabNode(node: any): any {
 // 悬停路径的局部交互目标（按钮或 div/label 的首个非空直接文本节点），与纯查询的 grabNode 解耦。
 export function grabInlineActionTarget(node: any): HTMLElement | Text | null {
     if (!node || isInTranslationUi(node)) return null;
-    const element = node instanceof Text ? node.parentElement : node instanceof Element ? node : null;
+    const element = isText(node) ? node.parentElement : node instanceof Element ? node : null;
     if (!element?.tagName) return null;
     const curTag = element.tagName.toLowerCase();
     if (shouldSkipNode(element, curTag)) return null;
@@ -461,7 +431,7 @@ export function grabInlineActionTarget(node: any): HTMLElement | Text | null {
     }
     if (curTag === 'div' || curTag === 'label') {
         const text = Array.from(element.childNodes).find(child => child.nodeType === Node.TEXT_NODE && child.textContent?.trim());
-        return text instanceof Text ? text : null;
+        return text && isText(text) ? text : null;
     }
     return null;
 }
@@ -471,46 +441,17 @@ function shouldSkipNode(node: any, tag: string): boolean {
     // 1. 判断标签是否在 skipSet 内
     // 2. 检查是否具有 notranslate 类
     // 3. 判断节点是否可编辑
-    // 4. 判断文本是否过长
+    // 4. 判断文本是否太短
     // 5. 判断文本是否为纯数字或标准数字格式（仅当节点内容几乎全是数字时才跳过）
     return skipSet.has(tag) ||
         isInTranslationUi(node) ||
         node.classList?.contains('notranslate') ||
         node.isContentEditable ||
-        checkTextSize(node) ||
+        (node.textContent?.length ?? 0) < MIN_TRANSLATABLE_TEXT_LENGTH ||
         isNonLinguisticContent(node) ||
         isUrlOnlyContent(node) ||
         isSimplePhraseContent(node) ||
         isMainlyNumericContent(node);
-}
-
-// 检查文本长度（避免对纯文本短节点触发昂贵的 outerHTML 序列化）
-function checkTextSize(node: any): boolean {
-    const maxTextLength = getMaxTextLength(node);
-    const maxOuterHTMLLength = getMaxOuterHTMLLength(node);
-    const textLen = node.textContent?.length ?? 0;
-    if (textLen < MIN_TRANSLATABLE_TEXT_LENGTH || textLen > maxTextLength) {
-        return true;
-    }
-    if (node.childElementCount === 0 && (node.attributes?.length ?? 0) <= 4 && textLen < maxOuterHTMLLength - 512) {
-        return false;
-    }
-    return Boolean(node.outerHTML && node.outerHTML.length > maxOuterHTMLLength);
-}
-
-function getMaxTextLength(node: any): number {
-    if (isXTweetTextNode(node)) return MAX_X_TWEET_TEXT_LENGTH;
-    return MAX_TRANSLATABLE_TEXT_LENGTH;
-}
-
-function getMaxOuterHTMLLength(node: any): number {
-    if (isXTweetTextNode(node)) return MAX_X_TWEET_OUTER_HTML_LENGTH;
-    return MAX_TRANSLATABLE_OUTER_HTML_LENGTH;
-}
-
-function isXTweetTextNode(node: any): boolean {
-    if (!node?.matches?.('[data-testid="tweetText"]')) return false;
-    return getMainDomain(location.href) === 'x.com';
 }
 
 function normalizeSimplePhraseText(text: string): string {
@@ -766,73 +707,4 @@ function detectChildMeta(parent: any): boolean {
         child = child.nextSibling;
     }
     return true;
-}
-
-// 仅译文模式下获取 LLM 应当翻译的标准 HTML
-export function LLMStandardHTML(node: any) {
-    // 1. 初始化空字符串 text
-    // 2. 遍历子节点
-    // 3. 若为文本节点，拼接其文本内容
-    // 4. 若为元素节点且在 inlineSet 中，拼接其 outerHTML
-    // 5. 否则继续递归处理子节点
-    let text = "";
-    node.childNodes.forEach((child: any) => {
-        if (child.nodeType === Node.TEXT_NODE) {
-            text += child.nodeValue;
-        } else if (child.nodeType === Node.ELEMENT_NODE) {
-            if (inlineSet.has(child.tagName.toLowerCase())) {
-                text += child.outerHTML;
-            } else {
-                text += LLMStandardHTML(child);
-            }
-        }
-    });
-    return text;
-}
-
-export function beautyHTML(text: string): string {
-    return sanitizeTranslatedHtml(replaceSensitiveWords(text));
-}
-
-// 替换 svg 标签中的一些大小写敏感的词（html 不区分大小写，但 svg 标签区分大小写）
-function replaceSensitiveWords(text: string): string {
-    // 1. 使用正则匹配大小写敏感词
-    // 2. 逐个替换为正确大小写形式
-    return text.replace(/viewbox|preserveaspectratio|clippathunits|gradienttransform|patterncontentunits|lineargradient|clippath/gi, (match) => {
-        switch (match.toLowerCase()) {
-            case 'viewbox':
-                return 'viewBox';
-            case 'preserveaspectratio':
-                return 'preserveAspectRatio';
-            case 'clippathunits':
-                return 'clipPathUnits';
-            case 'gradienttransform':
-                return 'gradientTransform';
-            case 'patterncontentunits':
-                return 'patternContentUnits';
-            case 'lineargradient':
-                return 'linearGradient';
-            case 'clippath':
-                return 'clipPath';
-            default:
-                return match;
-        }
-    });
-}
-
-// 移除特定样式
-export function checkAndRemoveStyle(node: any, styleProperty: any) {
-    // 1. 若节点存在样式且对应属性不为 undefined，则清空该属性
-    if (node.style && node.style[styleProperty] !== undefined) {
-        node.style[styleProperty] = '';
-    }
-}
-
-// 移除截断样式
-export function smashTruncationStyle(node: any) {
-    // 1. 先调用 checkAndRemoveStyle 移除 webkitLineClamp 属性
-    // 2. 将节点的相关样式设为 'unset'
-    checkAndRemoveStyle(node, 'webkitLineClamp');
-    node.style.webkitLineClamp = 'unset';
-    node.style.maxHeight = 'unset';
 }

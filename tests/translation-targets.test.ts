@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   collectTranslationTargets,
+  resolveArticleBlock,
   SOURCE_KEY_ATTR,
   getTranslationTargetSourceText,
-  getTranslationTargetText,
   grabAllNode,
   grabNode,
   grabTranslationTarget,
@@ -66,7 +66,7 @@ describe("侧栏翻译跳过", () => {
   ])("全文翻译跳过 aside 并保留正文：%s", url => {
     (window as Window & { happyDOM?: { setURL(url: string): void } }).happyDOM?.setURL(url);
 
-    expect(collectTranslationTargets(document.querySelector("article") as Element).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(document.querySelector("article") as Element).map(getTranslationTargetSourceText)).toEqual([
       "An article about building your first extension",
       "The article body should remain available for translation.",
     ]);
@@ -109,7 +109,7 @@ describe("translation target normalization", () => {
     const targets = collectTranslationTargets(document.body);
 
     expect(targets.map(target => target.kind)).toEqual(["node-group", "element"]);
-    expect(targets.map(getTranslationTargetText)).toEqual([
+    expect(targets.map(getTranslationTargetSourceText)).toEqual([
       "> OpenRouter even lets you \"block\" or limit your usage to providers that don't train on data.",
       "More than that, they have various zero data retention options and provide a convenient json list of them.",
     ]);
@@ -131,7 +131,7 @@ describe("translation target normalization", () => {
     const targets = collectTranslationTargets(document.body);
 
     expect(targets.map(target => target.kind)).toEqual(["element"]);
-    expect(targets.map(getTranslationTargetText)).toEqual([
+    expect(targets.map(getTranslationTargetSourceText)).toEqual([
       "This nested paragraph should still be translated.",
     ]);
     expect(grabAllNode(document.body)).toEqual([paragraph]);
@@ -166,11 +166,11 @@ describe("translation target normalization", () => {
 
     const translationContainer = document.querySelector(".bilingual-translate-bilingual-content") as HTMLElement;
     const translationText = document.querySelector(".bilingual-translate-bilingual-text") as HTMLElement;
-    const targetTexts = collectTranslationTargets(document.body).map(getTranslationTargetText);
+    const targetTexts = collectTranslationTargets(document.body).map(getTranslationTargetSourceText);
 
     expect(collectTranslationTargets(translationContainer)).toEqual([]);
     expect(grabTranslationTarget(translationText)).toBe(false);
-    expect(targetTexts.some(text => text.includes("解码器 Src Attention"))).toBe(false);
+    expect(targetTexts).toEqual(["Decoder Src Attention explains encoder behavior."]);
   });
 
   it("replaces same-source translation content when insertion repeats", () => {
@@ -249,5 +249,33 @@ describe("translation target normalization", () => {
     expect(targets.length).toBe(240);
     expect(targets[0].kind).toBe("node-group");
     expect(targets[1].kind).toBe("element");
+  });
+});
+
+describe('按可见性提取正文', () => {
+  beforeEach(() => {
+    (window as Window & { happyDOM?: { setURL(url: string): void } }).happyDOM?.setURL('https://example.com/article');
+  });
+
+  it('单词标题与带社交前缀的完整句子保留，单独账号、链接和代码跳过', () => {
+    document.body.innerHTML = '<article><h1>Introduction</h1><h2>Installation</h2><h3>Overview</h3>' +
+      '<p>Follow the steps to finish.</p><p>@writer explains this example.</p><p>@writer</p><p>u/reader</p>' +
+      '<p>https://example.com</p><pre>Code stays here.</pre></article>';
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
+      'Introduction', 'Installation', 'Overview', 'Follow the steps to finish.', '@writer explains this example.',
+    ]);
+  });
+
+  it('普通段落和标题延迟取词，混排引用和列表仍按原来的分组解析', () => {
+    document.body.innerHTML = '<main><article><h1>Article title</h1><p>Read <b>this paragraph</b> first.</p>' +
+      '<blockquote>Quote introduction.<p>Block quote here.</p></blockquote>' +
+      '<ol><li>First item intro.<p>Another paragraph here.</p></li></ol></article></main>';
+    const lazy: Element[] = [];
+    const eager = collectTranslationTargets(document.body, node => lazy.push(node));
+    expect(lazy.map(node => node.tagName)).toEqual(['H1', 'P']);
+    const texts = [...lazy.flatMap(resolveArticleBlock), ...eager].map(getTranslationTargetSourceText);
+    expect(texts).toEqual(collectTranslationTargets(document.body).map(getTranslationTargetSourceText));
+    expect(texts).toContain('Quote introduction.');
+    expect(texts).toContain('First item intro.');
   });
 });

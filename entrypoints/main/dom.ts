@@ -78,15 +78,15 @@ export function grabTranslationTarget(node: any): TranslationTarget | false {
     return elementTarget || targets[0] || false;
 }
 
-export function collectTranslationTargets(rootNode: Node): TranslationTarget[] {
-    return normalizeTranslationTargets(getRawTranslatableElements(rootNode));
+export function collectTranslationTargets(rootNode: Node, defer?: (host: Element) => void): TranslationTarget[] {
+    return normalizeTranslationTargets(getRawTranslatableElements(rootNode, defer));
 }
 
-export function getTranslationTargetText(target: TranslationTarget): string {
-    return target.nodes
-        .map(node => node.textContent || '')
-        .join('')
-        .trim();
+// 单个正文块已由首扫确定边界，不再从每个内联子节点上卷。运行中出现嵌套块时重新归一化。
+export function resolveArticleBlock(host: Element): TranslationTarget[] {
+    if (host.querySelector('p,h1,h2,h3,h4,h5,h6,li,dd,blockquote,figcaption')) return collectTranslationTargets(host);
+    if (grabNode(host) !== host) return [];
+    return [{ kind: 'element', host, element: host, anchor: host, nodes: [host] }];
 }
 
 export function getTranslationTargetSourceText(target: TranslationTarget): string {
@@ -144,7 +144,7 @@ export function isPageChromeHeaderFooter(node: Element): boolean {
     return (tag === 'header' || tag === 'footer') && !node.closest('article');
 }
 
-function getRawTranslatableElements(rootNode: Node): Element[] {
+function getRawTranslatableElements(rootNode: Node, defer?: (host: Element) => void): Element[] {
     if (!rootNode) return [];
 
     const result: Element[] = [];
@@ -164,6 +164,12 @@ function getRawTranslatableElements(rootNode: Node): Element[] {
             NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
             {
                 acceptNode: (node: Node): number => {
+                    // 规则正文只登记段落。混排列表、引文和站点适配仍整组归一化，避免拆散首行。
+                    if (defer && !siteRule && node instanceof Element && node.matches('p,h1,h2,h3,h4,h5,h6')
+                        && node.closest('article,main') && !node.parentElement?.closest('li,dd,blockquote,figcaption,p')) {
+                        defer(node);
+                        return NodeFilter.FILTER_REJECT;
+                    }
                     if (isInTranslationUi(node)) return NodeFilter.FILTER_REJECT;
 
                     if (isText(node)) return NodeFilter.FILTER_ACCEPT;
@@ -185,39 +191,8 @@ function getRawTranslatableElements(rootNode: Node): Element[] {
                         return NodeFilter.FILTER_REJECT;
                     }
 
-                    // 检查是否只包含有效文本内容
-                    let hasText = false;
-                    let hasElement = false;
-                    let hasNonEmptyElement = false;
-
-                    for (const child of node.childNodes) {
-                        if (child.nodeType === Node.ELEMENT_NODE) {
-                            hasElement = true;
-                            // 检查子元素是否包含文本
-                            if (child.textContent?.trim()) {
-                                hasNonEmptyElement = true;
-                            }
-                        }
-                        if (child.nodeType === Node.TEXT_NODE && child.textContent?.trim()) {
-                            hasText = true;
-                        }
-                    }
-
-                    // 如果有非空子元素，跳过当前节点
-                    if (hasNonEmptyElement) {
-                        return NodeFilter.FILTER_SKIP;
-                    }
-
-                    if (hasText && !hasElement) {
-                        return NodeFilter.FILTER_ACCEPT;
-                    }
-
-                    // 如果有子元素，继续遍历
-                    if (node.childNodes.length > 0) {
-                        return NodeFilter.FILTER_SKIP;
-                    }
-
-                    return NodeFilter.FILTER_REJECT;
+                    // 只从文本节点生成候选。无需在每一层重复读取整棵子树的 textContent。
+                    return NodeFilter.FILTER_ACCEPT;
                 }
             }
         );
@@ -225,12 +200,9 @@ function getRawTranslatableElements(rootNode: Node): Element[] {
         // 遍历出所有可翻译的节点
         let currentNode: Node | null;
         while (currentNode = walker.nextNode()) {
-            const translateNode = grabNode(currentNode as Element | Text);
-            if (translateNode) {
-                result.push(translateNode);
-                // 跳过已确定要翻译的节点的所有子节点
-                walker.currentNode = currentNode.nextSibling || currentNode;
-            }
+            if (!isText(currentNode) || !currentNode.data.trim()) continue;
+            const translateNode = grabNode(currentNode);
+            if (translateNode) result.push(translateNode);
         }
     });
     return Array.from(new Set(result));
@@ -569,27 +541,9 @@ function isMainlyNumericContent(node: any): boolean {
  * 检查文本是否为用户标识符（用户名、ID等）
  */
 function isUserIdentifier(text: string): boolean {
-    if (!text || typeof text !== 'string') return false;
-    
-    const trimmedText = text.trim();
-    
-    // 检查是否为社交媒体用户名格式
-    if (/^@\w+/.test(trimmedText)) return true;  // Twitter格式：@username
-    if (/^u\/\w+/.test(trimmedText)) return true; // Reddit格式：u/username
-    
-    // 检查是否为x.com或twitter.com的ID格式
-    if (/^id@https?:\/\/(x\.com|twitter\.com)\/[\w-]+\/status\/\d+/.test(trimmedText)) return true;
-    
-    // 检查是否包含"关注"相关内容
-    if (/关注.*\w+/.test(trimmedText) || /Follow.*\w+/.test(trimmedText)) return true;
-    
-    // 检查是否为纯粹的用户名格式（字母、数字、下划线组合）
-    if (/^[A-Za-z0-9_]{1,15}$/.test(trimmedText)) return true;
-    
-    // 特殊格式：带点击动作的用户名
-    if (/点击.*\w+/.test(trimmedText) && trimmedText.length < 50) return true;
-    
-    return false;
+    const value = text.trim();
+    return /^(?:@[\w.-]+|u\/[\w-]+)$/.test(value)
+        || /^id@https?:\/\/(?:x\.com|twitter\.com)\/[\w-]+\/status\/\d+$/.test(value);
 }
 
 /**
@@ -607,7 +561,7 @@ function isUserIdentifier(text: string): boolean {
  * 9. 时间格式 (例如: 13:45:30, 9:30)
  * 10. 版本号 (例如: 1.0.0, 2.3.5-beta)
  * 11. ID格式 (例如: id@x.com/user/status/123456789)
- * 12. 用户名格式 (例如: @username, gunsnrosesgirl3)
+ * 12. 用户名格式 (例如: @username, u/username)
  * 13. #数字 格式的
  * 
  * 这些格式的数字和用户标识符通常不需要翻译，保持原样更有利于页面理解。
@@ -655,9 +609,6 @@ function isNumericContent(text: string): boolean {
     
     // 匹配版本号 (例如: 1.0.0, 2.3.5-beta)
     if (/^\d+(\.\d+){1,3}(-[a-zA-Z0-9]+)?$/.test(trimmedText)) return true;
-    
-    // 匹配社交媒体的ID格式
-    if (/^id@https?:\/\/(x\.com|twitter\.com)\/[\w-]+\/status\/\d+/.test(trimmedText)) return true;
     
     // 匹配常见的数字ID格式
     if (/^ID[:：]?\s*\d+$/.test(trimmedText)) return true;

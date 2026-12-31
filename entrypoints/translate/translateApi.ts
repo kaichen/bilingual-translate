@@ -5,6 +5,7 @@
 
 import { enqueueTranslation, configureQueue } from './translateQueue';
 import browser from 'webextension-polyfill';
+import { nextRequestId } from './request-id';
 import { config } from '../config/config';
 import { shouldSkipTranslation } from '../utils/common';
 import { TranslationCancelledError } from './errors';
@@ -73,7 +74,10 @@ export async function translateText(origin: string, _context: string = '', optio
     return origin;
   }
 
-  const signal = options.signal ?? pageRequests.signal;
+  // 单段失效只取消自己的订阅。整页停止时取消所有正文，播放器保留独立生命周期。
+  const signal = options.signal && purpose === 'page'
+    ? AbortSignal.any([pageRequests.signal, options.signal])
+    : options.signal ?? pageRequests.signal;
   if (signal.aborted) throw new TranslationCancelledError();
 
   const dedupeKey = JSON.stringify([routeId, purpose, service, config.to, useCache, origin]);
@@ -121,7 +125,7 @@ export async function translateText(origin: string, _context: string = '', optio
   // 使用队列处理翻译请求；相同原文和配置快照的并发请求复用同一任务
   entry.promise = enqueueTranslation(async () => {
     const { signal } = controller;
-    const requestId = crypto.randomUUID();
+    const requestId = nextRequestId();
     const cancel = () => {
       void browser.runtime.sendMessage({ type: 'cancelTranslation', requestId }).catch(() => {});
     };

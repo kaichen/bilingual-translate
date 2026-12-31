@@ -14,7 +14,7 @@ vi.mock('@/entrypoints/translate/translateApi', () => ({
 
 import { config } from '../entrypoints/config/config';
 import { translateText } from '../entrypoints/translate/translateApi';
-import { handleTranslation, pageResults, restoreOriginalContent } from '../entrypoints/main/trans';
+import { autoTranslateEnglishPage, handleTranslation, pageResults, restoreOriginalContent } from '../entrypoints/main/trans';
 import { retryFailedTranslations } from '../entrypoints/ui/icon';
 import { allowsInputTranslation } from '../entrypoints/main/input-translation';
 
@@ -36,7 +36,38 @@ describe('阅读时的异步回填', () => {
   afterEach(() => {
     restoreOriginalContent();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('离屏只登记，移除后停止观察，并取消已经可见的段落请求', async () => {
+    vi.useRealTimers();
+    document.body.innerHTML = '<article><p>A paragraph in view.</p><p>A distant paragraph.</p></article>';
+    const [visible, distant] = document.querySelectorAll('p');
+    const watched = new Set<Element>();
+    let intersect!: (target: Element) => void;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: object[], io: unknown) => void) {
+        intersect = target => callback([{ target, isIntersecting: true }], this);
+      }
+      observe(el: Element) { watched.add(el); }
+      unobserve(el: Element) { watched.delete(el); }
+      disconnect() { watched.clear(); }
+    });
+    let resolve!: (text: string) => void;
+    request.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+    autoTranslateEnglishPage();
+    expect(watched.has(distant)).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+    intersect(visible);
+    expect(request).toHaveBeenCalledTimes(1);
+    const signal = request.mock.calls[0][2]?.signal;
+    document.querySelector('article')!.remove();
+    await vi.waitFor(() => expect(watched.size).toBe(0), { interval: 5, timeout: 500 });
+    expect(signal?.aborted).toBe(true);
+    resolve('迟到的译文');
+    await Promise.resolve();
+    expect(visible.textContent).toBe('A paragraph in view.');
   });
 
   it('停止后收到的旧结果不能覆盖重新翻译的段落', async () => {

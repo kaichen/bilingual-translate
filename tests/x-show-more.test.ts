@@ -1,58 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/entrypoints/translate/cache", () => ({
-  cache: {
-    localGet: vi.fn(() => null),
-    localSet: vi.fn(),
-    localSetDual: vi.fn(),
-    set: vi.fn(),
-  },
-}));
-
-vi.mock("@/entrypoints/config/check", () => ({
-  checkConfig: vi.fn(() => true),
-  searchClassName: vi.fn(() => null),
-  skipNode: vi.fn(() => false),
-}));
-
-vi.mock("@/entrypoints/config/config", () => ({
-  config: {
-    on: true,
-    display: 1,
-    style: "",
-    service: "mock",
-    to: "zh",
-    useCache: false,
-    count: 0,
-    token: {},
-    model: {},
-    customModel: {},
-  },
-}));
-
-vi.mock("@/entrypoints/ui/icon", () => ({
-  insertFailedTip: vi.fn(),
-  insertLoadingSpinner: vi.fn(() => ({ remove: vi.fn() })),
-}));
-
-vi.mock("@/entrypoints/config/option", () => ({
-  customModelString: "custom",
-  options: { styles: [] },
-  services: {
-    google: "google",
-  },
-  servicesType: {
-    isAI: vi.fn(() => false),
-    isMachine: vi.fn(() => false),
-    isUseToken: vi.fn(() => false),
-  },
-}));
-
-vi.mock("@/entrypoints/translate/translateApi", () => ({
-  cancelAllTranslations: vi.fn(),
-  translateText: vi.fn(),
-}));
-
 import {
   collectTranslationTargets,
   getTranslationTargetSourceKey,
@@ -63,7 +10,7 @@ import {
   findInlineXShowMoreButton,
   getXScanRoots,
   prepareXTranslationTarget,
-} from "../entrypoints/main/trans";
+} from "../entrypoints/main/site-rules/x-timeline";
 
 const xUrl = "https://x.com/home";
 const xPhotoUrl = "https://x.com/hu_yifei/status/2066925930271166549/photo/1";
@@ -168,6 +115,15 @@ describe("X.com show more pre-expansion", () => {
     expect(findInlineXShowMoreButton(tweetText, article)).toBeNull();
   });
 
+  it("嵌套时间线和独立对话框各遍历一次", () => {
+    document.body.innerHTML = '<main role="main"><div data-testid="primaryColumn"><section aria-label="Timeline: Home">' +
+      '<article><div data-testid="tweetText">A post in the timeline.</div></article></section></div></main>' +
+      '<div role="dialog"><article><div data-testid="tweetText">This is a dialog post.</div></article></div>';
+    const roots = getXScanRoots();
+    expect(roots.flatMap(root => collectTranslationTargets(root)).map(getTranslationTargetSourceText))
+      .toEqual(['A post in the timeline.', 'This is a dialog post.']);
+  });
+
   it("includes photo view conversation rails in X scan roots", () => {
     setXUrl(xPhotoUrl);
     document.body.innerHTML = `
@@ -188,8 +144,8 @@ describe("X.com show more pre-expansion", () => {
     const rail = document.querySelector('[aria-label="Timeline: Conversation"]') as HTMLElement;
     const roots = getXScanRoots();
 
-    expect(roots).toContain(document.body);
-    expect(roots).toContain(rail);
+    expect(roots).toEqual([document.body]);
+    expect(roots[0].contains(rail)).toBe(true);
   });
 
   it("skips getComputedStyle for non-show-more elements inside a tweet", () => {

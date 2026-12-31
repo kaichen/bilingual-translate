@@ -1,11 +1,12 @@
 import { checkConfig } from "../config/check";
 import { skipNode } from "./skip";
 import { options } from "../config/option";
-import { applyTranslation, captureSegment, isText, plainTranslation, splitSegment, stillCurrent } from './segments';
+import { applyTranslation, captureSegment, isText, plainTranslation, splitSegment, stillCurrent, TRANSLATION_UI_SELECTOR } from './segments';
 import { insertFailedTip, insertLoadingSpinner } from "../ui/icon";
 import { styles } from "@/entrypoints/utils/constant";
 import {
     collectTranslationTargets,
+    resolveArticleBlock,
     getTranslationTargetSourceKey,
     grabInlineActionTarget,
     grabTranslationTarget,
@@ -16,7 +17,8 @@ import {
     type TranslationTarget
 } from "@/entrypoints/main/dom";
 import { throttle } from "@/entrypoints/utils/common";
-import { getMainDomain } from "@/entrypoints/main/site-rules";
+import { getSiteRule, selectorList } from './site-rules';
+import { getXScanRoots, isXDomain, prepareXTranslationTarget, watchXRoute } from './site-rules/x-timeline';
 import { config } from "@/entrypoints/config/config";
 import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
@@ -28,27 +30,14 @@ const singleEdits = new Map<Node, () => void>();
 let isAutoTranslating = false; // 控制是否继续翻译新内容
 let observer: IntersectionObserver | null = null; // 保存观察器实例
 let mutationObserver: MutationObserver | null = null; // 保存 DOM 变化观察器实例
-let observedTargetMap = new Map<Element, TranslationTarget[]>();
-let observedHosts = new WeakSet<Element>();
-let processedTargetSourceKeys = new WeakMap<Node, string>();
-let xScrollHandler: (() => void) | null = null;
-let xScanTimer: ReturnType<typeof setTimeout> | null = null;
-let xRoutePollTimer: ReturnType<typeof setInterval> | null = null;
-let xLastUrl = "";
-let xShowMorePendingTargets = new WeakSet<Element>();
+type Tracked = { target: TranslationTarget; key: string; controller: AbortController };
+let observed = new WeakMap<Element, TranslationTarget[]>();
+let tracked = new WeakMap<Element, Map<Node, Tracked>>();
+let stopRouteWatch: (() => void) | undefined;
+const dirtyHosts = new Set<Element>();
 const pendingMutationRoots = new Set<Element>();
 let mutationFlushHandle: number | ReturnType<typeof setTimeout> | null = null;
 let mutationUsesRaf = false;
-
-function isOwnTranslationElement(node: Node): boolean {
-    if (!(node instanceof Element)) return false;
-    const cls = node.classList;
-    return cls.contains('bilingual-translate-loading')
-        || cls.contains('bilingual-translate-bilingual-content')
-        || cls.contains('bilingual-translate-retry-wrapper')
-        || cls.contains('bilingual-translate-toast')
-        || cls.contains('bilingual-input-tooltip');
-}
 
 function cancelMutationFlush() {
     if (mutationFlushHandle !== null) {
@@ -60,6 +49,7 @@ function cancelMutationFlush() {
         mutationFlushHandle = null;
     }
     pendingMutationRoots.clear();
+    dirtyHosts.clear();
 }
 
 function scheduleMutationFlush(session: number) {
@@ -70,6 +60,8 @@ function scheduleMutationFlush(session: number) {
             pendingMutationRoots.clear();
             return;
         }
+        for (const host of dirtyHosts) forget(host);
+        dirtyHosts.clear();
         const roots = Array.from(pendingMutationRoots);
         pendingMutationRoots.clear();
         const rootSet = new Set(roots);
@@ -82,7 +74,7 @@ function scheduleMutationFlush(session: number) {
                 if (rootSet.has(parent)) { covered = true; break; }
                 parent = parent.parentElement;
             }
-            if (!covered) scheduleTranslationTargetScan(root, 'mutation');
+            if (!covered) scheduleTranslationTargetScan(root);
         }
     };
     if (typeof requestAnimationFrame === 'function') {
@@ -97,30 +89,11 @@ function scheduleMutationFlush(session: number) {
 // 使用自定义属性标记已翻译的节点
 const TRANSLATED_ATTR = 'data-bt-translated';
 const TRANSLATED_ID_ATTR = 'data-bt-node-id'; // 添加节点ID属性
-const X_SHOW_MORE_WAIT_MS = 2000;
-const X_SHOW_MORE_TEXTS = new Set(['show more', '显示更多', '查看更多']);
-const X_SHOW_MORE_CANDIDATE_SELECTOR = 'button, [role="button"], a, [role="link"], span, div';
-const X_SHOW_MORE_EXCLUDED_SELECTOR = [
-    'aside',
-    'header',
-    'nav',
-    '[role="group"]',
-    '[data-testid^="tweetTextarea"]',
-    '[data-testid="sidebarColumn"]',
-    '[data-testid="User-Name"]',
-    '[data-testid="UserName"]',
-    '[data-testid="reply"]',
-    '[data-testid="retweet"]',
-    '[data-testid="like"]',
-    '[data-testid="bookmark"]',
-    '[data-testid="share"]',
-    '[data-testid="caret"]',
-].join(',');
-
 let nodeIdCounter = 0; // 节点ID计数器
 
 function undoSingle(key: Node) {
-    singleEdits.get(key)?.();
+    const undo = singleEdits.get(key);
+    if (undo) writeSingle(undo);
     singleEdits.delete(key);
 }
 
@@ -140,16 +113,15 @@ export function restoreOriginalContent() {
     clearTimeout(hoverTimer);
     cancelMutationFlush();
     cancelAllTranslations();
-    stopXContinuousTranslation();
+    stopRouteWatch?.();
+    stopRouteWatch = undefined;
     observer?.disconnect();
     mutationObserver?.disconnect();
     observer = null;
     mutationObserver = null;
     isAutoTranslating = false;
-    observedTargetMap.clear();
-    observedHosts = new WeakSet<Element>();
-    processedTargetSourceKeys = new WeakMap<Node, string>();
-    xShowMorePendingTargets = new WeakSet<Element>();
+    observed = new WeakMap();
+    tracked = new WeakMap();
 
     document.querySelectorAll('[data-bt-translated="true"], .bilingual-translate-bilingual, .bilingual-translate-failure').forEach(restoreElement);
     document.querySelectorAll('.bilingual-translate-bilingual-content, .bilingual-translate-loading, .bilingual-translate-retry-wrapper, style[data-bt-temp-style]').forEach(el => el.remove());
@@ -173,308 +145,129 @@ export function isPageTranslated(): boolean {
     return isAutoTranslating;
 }
 
-// 自动翻译整个页面的功能
+// 每个块只登记一次。空数组表示正文将在首次可见时提取。
+function observe(host: Element, target?: TranslationTarget) {
+    if (!observer || !host.isConnected) return;
+    let list = observed.get(host);
+    if (!list) {
+        observed.set(host, list = []);
+        observer.observe(host);
+    }
+    if (target && !list.some(item => getTargetKeyNode(item) === getTargetKeyNode(target))) list.push(target);
+}
+
+function forget(host: Element) {
+    if (observed.delete(host)) observer?.unobserve(host);
+    const entries = tracked.get(host);
+    if (entries) for (const { target } of entries.values()) resetTranslatedTarget(target);
+}
+
+function releaseSubtree(element: Element) {
+    forget(element);
+    for (const descendant of element.querySelectorAll('*')) forget(descendant);
+}
+
+function invalidate(host: Element) {
+    if (dirtyHosts.has(host)) return;
+    dirtyHosts.add(host);
+    tracked.get(host)?.forEach(entry => entry.controller.abort());
+    pendingMutationRoots.add(host);
+}
+
+function handleMutations(records: MutationRecord[]) {
+    if (!isAutoTranslating) return;
+    for (const record of records) {
+        const element = record.target instanceof Element ? record.target : record.target.parentElement;
+        if (!element?.isConnected || element.closest(TRANSLATION_UI_SELECTOR)) continue;
+        const changed = [...record.addedNodes, ...record.removedNodes].filter(node =>
+            !(node instanceof Element && node.matches(TRANSLATION_UI_SELECTOR)));
+        if (record.type === 'childList' && !changed.length) continue;
+        for (const node of record.removedNodes) {
+            if (node instanceof Element && !node.isConnected) releaseSubtree(node);
+        }
+        let host: Element | null = element;
+        while (host && !tracked.has(host) && !observed.has(host)) host = host.parentElement;
+        if (host) {
+            invalidate(host);
+            continue;
+        }
+        if (record.type === 'attributes') {
+            // 隐藏、可编辑或站点角色切换可能使整个子树失效。
+            releaseSubtree(element);
+            pendingMutationRoots.add(element);
+        } else if (record.type === 'characterData' || changed.some(isText)) {
+            const selector = selectorList(getSiteRule()?.selector)[0] || 'p,h1,h2,h3,h4,h5,h6,li,dd,blockquote,figcaption';
+            const block = element.closest(selector);
+            if (block) pendingMutationRoots.add(block);
+            else if (element !== document.body) pendingMutationRoots.add(element);
+            else for (const node of record.addedNodes) if (node instanceof Element) pendingMutationRoots.add(node);
+        } else {
+            for (const node of record.addedNodes) if (node instanceof Element) pendingMutationRoots.add(node);
+        }
+    }
+    scheduleMutationFlush(generation);
+}
+
+// 自己的同步文本写入不应触发二次翻译。先处理此前积压的宿主变更，只取走本次写入的记录。
+function writeSingle<T>(write: () => T): T {
+    const pending = mutationObserver?.takeRecords();
+    if (pending?.length) handleMutations(pending);
+    try { return write(); }
+    finally { mutationObserver?.takeRecords(); }
+}
+
 export function autoTranslateEnglishPage() {
-    // 如果已经在翻译中，则返回
     if (isAutoTranslating) return;
-    
     const isX = isXDomain();
     const session = generation;
     startedAt = performance.now();
     isAutoTranslating = true;
-
-    // 创建观察器
-    observer = new IntersectionObserver((entries, observer) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting && isAutoTranslating && session === generation) {
-                const host = entry.target as Element;
-                const targets = observedTargetMap.get(host) || [];
-                targets.forEach(target => void processTranslationTarget(target));
-
-                // 停止观察该节点
-                observer.unobserve(host);
-                observedHosts.delete(host);
-                observedTargetMap.delete(host);
-            }
-        });
-    }, {
-        root: null,
-        rootMargin: isX ? '800px' : '50px',
-        threshold: 0.1 // 只要出现10%就开始翻译
-    });
-
-    // 开始观察所有目标
-    if (isX) {
-        scheduleXTranslationTargetScan('initial');
-    } else {
-        scheduleTranslationTargetScan(document.body, 'initial');
-    }
-
-    // 创建 MutationObserver 监听 DOM 变化
-    mutationObserver = new MutationObserver((mutations) => {
-        if (!isAutoTranslating || session !== generation) return;
-
-        let shouldRescanX = false;
-        mutations.forEach(mutation => {
-            if (isX && (mutation.type === 'characterData' || mutation.type === 'attributes')) {
-                shouldRescanX = true;
-            }
-
-            mutation.addedNodes.forEach(node => {
-                if (node.nodeType === 1) { // 元素节点
-                    if (isOwnTranslationElement(node)) return;
-                    if (isX) {
-                        shouldRescanX = true;
-                        return;
-                    }
-                    pendingMutationRoots.add(node as Element);
-                }
-            });
-        });
-
-        if (pendingMutationRoots.size > 0) {
-            scheduleMutationFlush(session);
+    observer = new IntersectionObserver((entries, io) => {
+        for (const entry of entries) {
+            if (!entry.isIntersecting || !isAutoTranslating || session !== generation) continue;
+            const host = entry.target;
+            const targets = observed.get(host);
+            if (!targets) continue;
+            io.unobserve(host);
+            observed.delete(host);
+            if (!host.isConnected || dirtyHosts.has(host)) continue;
+            const visible = targets.length ? targets : resolveArticleBlock(host);
+            for (const target of visible) void processTranslationTarget(target);
         }
-        if (shouldRescanX) {
-            scheduleXTranslationScan('mutation');
-        }
-    });
+    }, { rootMargin: isX ? '800px' : '50px', threshold: 0.1 });
 
-    // 监听整个 body 的变化
+    const scan = () => {
+        for (const root of isX ? getXScanRoots() : [document.body]) scheduleTranslationTargetScan(root);
+    };
+    scan();
+    if (isX) stopRouteWatch = watchXRoute(scan);
+    mutationObserver = new MutationObserver(records => {
+        if (session === generation) handleMutations(records);
+    });
     mutationObserver.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: isX,
-        attributes: isX,
-        attributeFilter: isX ? ['data-testid', 'lang'] : undefined
+        childList: true, subtree: true, characterData: true, attributes: true,
+        attributeFilter: ['hidden', 'aria-hidden', 'contenteditable', 'translate', ...(isX ? ['data-testid', 'lang'] : [])],
     });
-
-    if (isX) {
-        startXContinuousTranslation();
-    }
 }
 
-export function scheduleTranslationTargetScan(rootNode: Node = document.body, _reason: string = 'manual') {
+function scheduleTranslationTargetScan(root: Element) {
     if (!isAutoTranslating || !observer) return;
-    observeTranslationTargets(collectTranslationTargets(rootNode));
-}
-
-function observeTranslationTargets(targets: TranslationTarget[]) {
-    targets
-        .filter(target => !isTargetProcessed(target))
-        .forEach(target => {
-            const hostTargets = observedTargetMap.get(target.host) || [];
-            const keyNode = getTargetKeyNode(target);
-            if (hostTargets.some(existing => getTargetKeyNode(existing) === keyNode)) return;
-            hostTargets.push(target);
-            observedTargetMap.set(target.host, hostTargets);
-
-            if (!observedHosts.has(target.host)) {
-                observer?.observe(target.host);
-                observedHosts.add(target.host);
-            }
-        });
+    const targets = collectTranslationTargets(root, host => observe(host));
+    for (const target of targets) if (!isTargetProcessed(target)) observe(target.host, target);
 }
 
 async function processTranslationTarget(target: TranslationTarget) {
     const session = generation;
-    const prepared = await prepareXTranslationTarget(target);
+    const prepared = isXDomain() ? await prepareXTranslationTarget(target) : target;
     if (!prepared || session !== generation || !prepared.anchor.isConnected || isTargetProcessed(prepared)) return;
     void translateTarget(prepared, 'visible');
 }
 
-export async function prepareXTranslationTarget(target: TranslationTarget): Promise<TranslationTarget | false> {
-    const tweetText = getXTweetTextElement(target);
-    if (!tweetText) return target;
-
-    const article = tweetText.closest('article');
-    if (!(article instanceof HTMLElement)) return target;
-
-    if (xShowMorePendingTargets.has(tweetText)) return false;
-
-    const showMoreButton = findInlineXShowMoreButton(tweetText, article);
-    if (!showMoreButton) return target;
-
-    const oldSourceKey = getTranslationTargetSourceKey(target);
-    const targetScope = getXTweetTextScope(tweetText, article);
-    xShowMorePendingTargets.add(tweetText);
-
-    try {
-        showMoreButton.click();
-        await waitForXExpandedTweet(article, oldSourceKey, targetScope);
-        return findCurrentXTweetTextTarget(tweetText, targetScope, article) || target;
-    } finally {
-        xShowMorePendingTargets.delete(tweetText);
-    }
-}
-
-export function findInlineXShowMoreButton(tweetTextEl: HTMLElement, article: Element): HTMLElement | null {
-    const seenClickTargets = new Set<HTMLElement>();
-    const candidates = Array.from(article.querySelectorAll<HTMLElement>(X_SHOW_MORE_CANDIDATE_SELECTOR));
-
-    for (const candidate of candidates) {
-        if (!isAllowedXShowMoreText(candidate.textContent || '')) continue;
-        if (!isVisibleXShowMoreCandidate(candidate)) continue;
-
-        const clickTarget = getXShowMoreClickTarget(candidate, article);
-        if (!clickTarget || seenClickTargets.has(clickTarget)) continue;
-        seenClickTargets.add(clickTarget);
-
-        if (!isInlineXShowMoreCandidate(clickTarget, tweetTextEl, article)) continue;
-        if (isNavigatingXShowMoreLink(clickTarget)) continue;
-
-        return clickTarget;
-    }
-
-    return null;
-}
-
-export function waitForXExpandedTweet(article: Element, oldSourceKey: string, scope: Element = article): Promise<void> {
-    return new Promise(resolve => {
-        let settled = false;
-        let observer: MutationObserver | null = null;
-        let timeout: ReturnType<typeof setTimeout> | null = null;
-
-        const finish = () => {
-            if (settled) return;
-            settled = true;
-            observer?.disconnect();
-            if (timeout) clearTimeout(timeout);
-            resolve();
-        };
-
-        const checkExpanded = () => {
-            const currentTarget = findFirstXTweetTextTarget(scope) || findFirstXTweetTextTarget(article);
-            if (!currentTarget || currentTarget.kind !== 'element') return;
-
-            const currentSourceKey = getTranslationTargetSourceKey(currentTarget);
-            if (currentSourceKey && currentSourceKey !== oldSourceKey) {
-                finish();
-                return;
-            }
-
-            if (!findInlineXShowMoreButton(currentTarget.element as HTMLElement, article)) {
-                finish();
-            }
-        };
-
-        observer = new MutationObserver(checkExpanded);
-        observer.observe(article, {
-            childList: true,
-            subtree: true,
-            characterData: true,
-            attributes: true,
-            attributeFilter: ['data-testid', 'lang', 'href', 'aria-expanded']
-        });
-
-        timeout = setTimeout(finish, X_SHOW_MORE_WAIT_MS);
-        setTimeout(checkExpanded, 0);
-    });
-}
-
-function getXTweetTextElement(target: TranslationTarget): HTMLElement | null {
-    if (!isXDomain() || target.kind !== 'element' || !(target.element instanceof HTMLElement)) return null;
-    if (!target.element.matches('[data-testid="tweetText"]')) return null;
-    return target.element;
-}
-
-function getXTweetTextScope(tweetText: HTMLElement, article: HTMLElement): Element {
-    const quotedScope = tweetText.closest('[role="link"][aria-label*="Quoted"], [role="link"][aria-label*="quoted"], [role="link"][aria-label*="引用"]');
-    if (quotedScope instanceof HTMLElement && article.contains(quotedScope)) return quotedScope;
-    return article;
-}
-
-function findCurrentXTweetTextTarget(originalTweetText: HTMLElement, scope: Element, article: Element): TranslationTarget | false {
-    if (originalTweetText.isConnected) {
-        const sameNodeTarget = collectTranslationTargets(scope)
-            .find(target => target.kind === 'element' && target.element === originalTweetText);
-        if (sameNodeTarget) return sameNodeTarget;
-    }
-
-    return findFirstXTweetTextTarget(scope) || findFirstXTweetTextTarget(article) || false;
-}
-
-function findFirstXTweetTextTarget(root: Element): TranslationTarget | false {
-    return collectTranslationTargets(root)
-        .find(target => target.kind === 'element' && target.element.matches('[data-testid="tweetText"]')) || false;
-}
-
-function isAllowedXShowMoreText(text: string): boolean {
-    return X_SHOW_MORE_TEXTS.has(normalizeXShowMoreText(text));
-}
-
-function normalizeXShowMoreText(text: string): string {
-    return text
-        .normalize('NFKC')
-        .toLowerCase()
-        .replace(/[\p{P}\p{S}]+/gu, ' ')
-        .replace(/\s+/g, ' ')
-        .trim();
-}
-
-function getXShowMoreClickTarget(candidate: HTMLElement, article: Element): HTMLElement | null {
-    const clickable = candidate.closest<HTMLElement>('button, [role="button"], a[href], a[role="link"]');
-    if (clickable && article.contains(clickable)) return clickable;
-    return candidate;
-}
-
-function isInlineXShowMoreCandidate(candidate: HTMLElement, tweetTextEl: HTMLElement, article: Element): boolean {
-    if (!article.contains(candidate)) return false;
-    if (candidate.closest(X_SHOW_MORE_EXCLUDED_SELECTOR)) return false;
-    if (tweetTextEl.contains(candidate)) return true;
-
-    const textContainer = tweetTextEl.parentElement;
-    if (!textContainer || !textContainer.contains(candidate)) return false;
-
-    return Boolean(tweetTextEl.compareDocumentPosition(candidate) & Node.DOCUMENT_POSITION_FOLLOWING);
-}
-
-function isNavigatingXShowMoreLink(candidate: HTMLElement): boolean {
-    const link = candidate.closest<HTMLAnchorElement>('a[href]');
-    if (!link) return false;
-
-    const href = link.getAttribute('href');
-    if (!href || href.startsWith('#')) return false;
-
-    const targetUrl = new URL(href, location.href);
-    const currentUrl = new URL(location.href);
-    if (targetUrl.origin !== currentUrl.origin) return true;
-
-    const isStatusLink = /\/status\/\d+/.test(targetUrl.pathname);
-    return isStatusLink && targetUrl.pathname !== currentUrl.pathname;
-}
-
-function isVisibleXShowMoreCandidate(candidate: HTMLElement): boolean {
-    if (candidate.hidden || candidate.getAttribute('aria-hidden') === 'true') return false;
-
-    let current: HTMLElement | null = candidate;
-    while (current && current !== document.body) {
-        const style = window.getComputedStyle(current);
-        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
-        current = current.parentElement;
-    }
-
-    return true;
-}
-
 function isTargetProcessed(target: TranslationTarget): boolean {
-    const sourceKey = getTranslationTargetSourceKey(target);
-
-    if (target.kind === 'element') {
-        const currentSourceKey = target.element.getAttribute(SOURCE_KEY_ATTR);
-        if (target.element.hasAttribute(TRANSLATED_ATTR) && currentSourceKey === sourceKey) return true;
-        if (currentSourceKey && currentSourceKey !== sourceKey) {
-            resetTranslatedTarget(target);
-            return false;
-        }
-        if (target.element.hasAttribute(TRANSLATED_ATTR)) return true;
-    }
-
-    const processedSourceKey = processedTargetSourceKeys.get(getTargetKeyNode(target));
-    if (processedSourceKey === sourceKey) return true;
-    if (processedSourceKey && processedSourceKey !== sourceKey) {
-        resetTranslatedTarget(target);
-    }
+    const item = tracked.get(target.host)?.get(getTargetKeyNode(target));
+    if (!item) return false;
+    if (item.key === getTranslationTargetSourceKey(target)) return true;
+    resetTranslatedTarget(item.target);
     return false;
 }
 
@@ -482,96 +275,26 @@ function getTargetKeyNode(target: TranslationTarget): Node {
     return target.kind === 'element' ? target.element : target.nodes[0];
 }
 
-function markTargetProcessing(target: TranslationTarget, sourceKey: string) {
-    processedTargetSourceKeys.set(getTargetKeyNode(target), sourceKey);
+function markTargetProcessing(target: TranslationTarget, key: string) {
+    let entries = tracked.get(target.host);
+    if (!entries) tracked.set(target.host, entries = new Map());
+    const node = getTargetKeyNode(target);
+    entries.get(node)?.controller.abort();
+    const entry = { target, key, controller: new AbortController() };
+    entries.set(node, entry);
+    return entry;
 }
 
 function resetTranslatedTarget(target: TranslationTarget) {
-    const keyNode = getTargetKeyNode(target);
-    const oldSourceKey = processedTargetSourceKeys.get(keyNode);
-
-    undoSingle(keyNode);
+    const node = getTargetKeyNode(target);
+    const entries = tracked.get(target.host);
+    const entry = entries?.get(node);
+    entry?.controller.abort();
+    entries?.delete(node);
+    if (!entries?.size) tracked.delete(target.host);
+    undoSingle(node);
     if (target.kind === 'element') target.element.removeAttribute('data-bt-single');
-    resetTranslationTargetDom(target, oldSourceKey);
-    processedTargetSourceKeys.delete(keyNode);
-}
-
-function isXDomain(): boolean {
-    return getMainDomain(location.href) === 'x.com';
-}
-
-function scheduleXTranslationTargetScan(reason: string) {
-    getXScanRoots().forEach(root => scheduleTranslationTargetScan(root, reason));
-}
-
-export function getXScanRoots(): Element[] {
-    const roots = new Set<Element>();
-    const addRoot = (node: Element | null | undefined) => {
-        if (node) roots.add(node);
-    };
-
-    addRoot(document.querySelector('main[role="main"]'));
-    addRoot(document.querySelector('[data-testid="primaryColumn"]'));
-
-    document.querySelectorAll('[role="dialog"], [aria-label^="Timeline:"]').forEach(root => {
-        addRoot(root);
-    });
-
-    document.querySelectorAll('article').forEach(article => {
-        addRoot(
-            article.closest('[aria-label^="Timeline:"], [role="dialog"], [data-testid="primaryColumn"], main[role="main"]') ||
-            article.parentElement
-        );
-    });
-
-    if (isXPhotoRoute()) {
-        addRoot(document.body);
-    }
-
-    if (!roots.size) roots.add(document.body);
-
-    return Array.from(roots);
-}
-
-function isXPhotoRoute(): boolean {
-    return /\/status\/\d+\/photo\/\d+/.test(location.pathname);
-}
-
-function startXContinuousTranslation() {
-    stopXContinuousTranslation();
-    xLastUrl = location.href;
-    xScrollHandler = () => scheduleXTranslationScan('scroll');
-    window.addEventListener('scroll', xScrollHandler, { capture: true, passive: true });
-    xRoutePollTimer = setInterval(() => {
-        if (xLastUrl === location.href) return;
-        xLastUrl = location.href;
-        scheduleXTranslationScan('route');
-    }, 1000);
-    scheduleXTranslationScan('start');
-}
-
-function stopXContinuousTranslation() {
-    if (xScrollHandler) {
-        window.removeEventListener('scroll', xScrollHandler, { capture: true });
-        xScrollHandler = null;
-    }
-    if (xScanTimer) {
-        clearTimeout(xScanTimer);
-        xScanTimer = null;
-    }
-    if (xRoutePollTimer) {
-        clearInterval(xRoutePollTimer);
-        xRoutePollTimer = null;
-    }
-}
-
-function scheduleXTranslationScan(reason: string) {
-    if (!isAutoTranslating) return;
-    if (xScanTimer) clearTimeout(xScanTimer);
-    xScanTimer = setTimeout(() => {
-        xScanTimer = null;
-        scheduleXTranslationTargetScan(reason);
-    }, 250);
+    resetTranslationTargetDom(target, entry?.key);
 }
 
 // 处理鼠标悬停翻译的主函数
@@ -586,7 +309,7 @@ export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0)
             if (!delayTime) {
                 previous.querySelectorAll('.bilingual-translate-bilingual-content').forEach(el => el.remove());
                 restoreElement(previous);
-                processedTargetSourceKeys.delete(previous);
+                tracked.delete(previous);
             }
             return;
         }
@@ -612,18 +335,19 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
     const single = forceSingle || config.display === styles.singleTranslation;
     const segment = captureSegment(target);
     const key = getTranslationTargetSourceKey(target);
-    markTargetProcessing(target, key);
+    const entry = markTargetProcessing(target, key);
+    const signal = entry.controller.signal;
     if (!segment.source || shouldSkipByLanguage(segment.source)) return;
 
     const session = generation;
     const anchor = target.kind === 'node-group' ? target.anchor : undefined;
     const spinner = insertLoadingSpinner(node, anchor);
-    const current = () => session === generation && spinner.isConnected && stillCurrent(target, segment);
+    const current = () => session === generation && !signal.aborted && spinner.isConnected && stillCurrent(target, segment);
     try {
         let result = '';
         for (const part of splitSegment(segment.text)) {
             const text = part.trim();
-            const translated = text ? await translateText(text, '', { skipLanguageCheck: true, priority }) : '';
+            const translated = text ? await translateText(text, '', { skipLanguageCheck: true, priority, signal }) : '';
             if (!current()) return;
             result += part.replace(text, () => translated);
         }
@@ -631,15 +355,15 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
         spinner.remove();
         const plain = plainTranslation(segment, result);
         if (!plain) return;
-        const undo = single && applyTranslation(segment, result);
+        const undo = single && writeSingle(() => applyTranslation(segment, result));
         if (undo) {
             singleEdits.set(getTargetKeyNode(target), undo);
-            markTargetProcessing(target, getTranslationTargetSourceKey(target));
+            entry.key = getTranslationTargetSourceKey(target);
             if (target.kind === 'element') {
                 node.setAttribute(TRANSLATED_ATTR, 'true');
                 node.setAttribute(TRANSLATED_ID_ATTR, 'bt-node-' + nodeIdCounter++);
                 node.setAttribute('data-bt-single', '');
-                node.setAttribute(SOURCE_KEY_ATTR, getTranslationTargetSourceKey(target));
+                node.setAttribute(SOURCE_KEY_ATTR, entry.key);
             }
         } else {
             // 丢号、错配和 HTML 响应只作纯文本对照，保留原段和交互。
@@ -666,7 +390,7 @@ export const handleBtnTranslation = throttle((node: HTMLElement | Text) => {
     if (!node.isConnected || !node.parentElement) return;
     if (singleEdits.has(node)) {
         undoSingle(node);
-        processedTargetSourceKeys.delete(node);
+        tracked.get(node.parentElement)?.delete(node);
         return;
     }
     const target: TranslationTarget = isText(node)

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { collectTranslationTargets, getTranslationTargetText, grabAllNode } from "../entrypoints/main/dom";
+import { collectTranslationTargets, getTranslationTargetSourceText, grabAllNode } from "../entrypoints/main/dom";
 
 vi.mock("@/entrypoints/main/trans", () => ({
   handleBtnTranslation: vi.fn(),
@@ -72,7 +72,7 @@ describe("X.com site compatibility rule", () => {
 
     primaryColumn.append(addedTweet);
 
-    expect(collectTranslationTargets(addedTweet).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(addedTweet).map(getTranslationTargetSourceText)).toEqual([
       "A newly loaded tweet after scrolling.",
     ]);
   });
@@ -92,7 +92,7 @@ describe("X.com site compatibility rule", () => {
       </main>
     `;
 
-    expect(collectTranslationTargets(document.body).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
       longTweetText,
     ]);
   });
@@ -125,7 +125,7 @@ describe("X.com site compatibility rule", () => {
       </main>
     `;
 
-    expect(collectTranslationTargets(document.body).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
       "The Complete Guide to pstack Pt. 1",
       "Article body paragraph with an inline link.",
       "Verification is all you need",
@@ -167,7 +167,7 @@ describe("X.com site compatibility rule", () => {
       </aside>
     `;
 
-    expect(collectTranslationTargets(document.body).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
       "you call this a technical report?",
       "the sidebar reply should be translated too.",
     ]);
@@ -188,7 +188,7 @@ describe("X.com site compatibility rule", () => {
       </aside>
     `;
 
-    expect(collectTranslationTargets(document.body).map(getTranslationTargetText)).toEqual([
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
       "Timeline tweet should translate.",
     ]);
   });

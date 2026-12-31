@@ -1,3 +1,4 @@
+import { nextRequestId } from '../translate/request-id';
 import { config } from '../config/config';
 import { services } from '../config/option';
 import type { TranslateRequest, TranslationResponse } from '../utils/messages';
@@ -128,7 +129,7 @@ export function setupInputBoxTranslation() {
         const targetLang = config.inputBoxTranslationTarget;
         const changed = new AbortController();
         let edited = false;
-        const requestId = crypto.randomUUID();
+        const requestId = nextRequestId();
         const invalidate = () => {
             if (edited) return;
             edited = true;

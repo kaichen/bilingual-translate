@@ -31,6 +31,15 @@ agent-python -B -m unittest discover -s scripts/language/v2 -v
 - 百科和未见语言来自 [Martin Thoma 的 WiLI-2018](https://zenodo.org/records/841984) 的[作者分片](https://huggingface.co/datasets/MartinThoma/wili_2018/tree/12c3a519f58673e4051a5d9db51c1fcd94a94c75)。使用 train 分片做开发，test 分片做盲测。11 个已知语言按段落分组，其余 224 个代码按整个语言分配到互斥的开发、A、B、C 分区，每个代码最多 120 条。
 - [源文件摘要](sources.json) 和[分区摘要](splits.json) 均固定。先做 NFKC、大小写折叠和去标点空白。整组排除与 v1 分区、自拟回归短句或其他分区重合的文本。四个自然来源均不传页面、局部或真实语言标签，复用 v1 的偏好生成器。原文仅保存在 Git 忽略的本地目录。
 
+## 训练补充
+
+原 v1 训练样本为 300,000 条。为减少界面短句误判，另取 [GIMP 2.10.38](https://download.gimp.org/gimp/v2.10/) 和 [Evolution 3.54.3](https://download.gnome.org/sources/evolution/3.54/) 的 gettext 消息。下载版本见 [training.json](training.json)。剔除和 v1、v2 所有分区重合的规范化文本和对应消息组，得到 8,291 组共 81,363 条。备料程序只用评测文本做排重。训练程序只读两个开放训练文件。
+
+```sh
+agent-python -B scripts/language/v2/extra.py --fetch
+agent-python -B -m unittest discover -s scripts/language/v2 -v
+```
+
 ## 限制
 
 语种采用来源标签。WiLI 不提供可用于分组的完整百科页面 ID，按段落排除文本重合，不能排除语义近似改写。未知语言指模型训练标签之外的语言，部分与已知语言共用文字体系。评测不衡量译文质量或真实流量占比。

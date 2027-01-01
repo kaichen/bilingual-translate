@@ -1,0 +1,10 @@
+{
+  "gimp.tar.bz2": {
+    "url": "https://download.gimp.org/gimp/v2.10/gimp-2.10.38.tar.bz2",
+    "sha256": "50a845eec11c8831fe8661707950f5b8446e35f30edfb9acf98f85c1133f856e"
+  },
+  "evolution.tar.xz": {
+    "url": "https://download.gnome.org/sources/evolution/3.54/evolution-3.54.3.tar.xz",
+    "sha256": "746cf81ef5c325af17f53b2fab46d67260f3b13da014d8994d4ad9e846b855eb"
+  }
+}

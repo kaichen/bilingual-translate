@@ -31,9 +31,9 @@ def key(text):
     return re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', text).casefold())
 
 
-def fetch(raw, download):
+def fetch(raw, download, manifest='sources.json'):
     raw.mkdir(parents=True, exist_ok=True)
-    for name, spec in json.loads((HERE / 'sources.json').read_bytes()).items():
+    for name, spec in json.loads((HERE / manifest).read_bytes()).items():
         path = raw / name
         if not path.exists() and download:
             data = subprocess.check_output(['curl', '-fsSL', '--proto', '=https', '--retry', '2',
@@ -62,10 +62,10 @@ def wave(group):
     return WAVES[int(digest(group.encode())[:8], 16) % len(WAVES)]
 
 
-def messages(raw):
+def messages(raw, files=('gtk.tar.xz', 'vlc.tar.xz')):
     # GNU msgfmt 去除模糊、作废、未翻译的消息。原文及所有译文跟随同一消息组。
-    for source in ('gtk', 'vlc'):
-        with tarfile.open(raw / (source + '.tar.xz'), 'r|xz') as archive:
+    for source in files:
+        with tarfile.open(raw / source, 'r|*') as archive:
             for member in archive:
                 parts = member.name.split('/')
                 if len(parts) != 3 or parts[1] != 'po' or not parts[2].endswith('.po'):
@@ -81,7 +81,7 @@ def messages(raw):
                     if re.search(r'[%$<>{}|\n]', english + value):
                         continue
                     group = 'ui/' + digest(key(english).encode())[:32]
-                    part = 'open' if source == 'gtk' else wave(group)
+                    part = wave(group) if source == 'vlc.tar.xz' else 'open'
                     for label, text in [('en', english), (lang, value)]:
                         yield part, 'ui', group, label, text.replace('_', '').replace('&', '')
 

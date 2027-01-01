@@ -43,3 +43,13 @@ class PartitionTest(TestCase):
                     self.assertEqual(len(labels), spec['languages'])
                     self.assertTrue(languages.isdisjoint(labels))
                     languages.update(labels)
+        train = ROOT / 'open/train.jsonl'
+        if train.exists():
+            data = train.read_bytes()
+            self.assertEqual(digest(data), '32801394cc7e577e712dd4375cdedb49a254396fadc11a0f16a121fa8309affa')
+            for line in data.splitlines():
+                row = json.loads(line)
+                self.assertNotIn(row['group'], groups)
+                norm = key(row['text'])
+                self.assertNotIn(norm, seen)
+                seen.add(norm)

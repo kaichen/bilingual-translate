@@ -128,6 +128,18 @@ LANGUAGE_SEED=1981 mise exec -- pnpm --silent run language scripts/language/deci
 - 界面文案、网页片段、未见语种分别用种子 9303、9304、9305 生成偏好。三个来源都清空页面和局部语言提示，单独计分。
 - 另取 207 个网页文档中 250 对原序号相邻、语言不同且至少一侧可作为目标语的片段。选择第一种可设为目标的语言，另一侧应译。将两段用一个空格拼接，分别隐藏或仅提供边界，保持内容、偏好和真值不变。此处特意要求同一目标内有相反动作，整段决策无法得分。两种视图和 page 有重叠，不能汇总成独立样本。
 
+## 9. 复现实验
+
+安装项目依赖并按照第 1、5、6、7、8 节准备数据和权重。最终对照只需 `search/train.py` 和 `train_compact.py` 的三个模式，早期小网络、线性对照供首轮搜索复现。开发集选型和重放可独立运行。
+
+```sh
+mise exec -- pnpm exec node scripts/language/experiment.mjs select
+mise exec -- pnpm exec node scripts/language/experiment.mjs verify
+mise exec -- pnpm exec node scripts/language/experiment.mjs final
+```
+
+`select` 仅输出开发集记录。将源文件、权重和 25 个配置的逐例摘要保存到 [selection.json](selection.json)，提交后再用 `final`。其中 fast 表示本次实测热态 p99 低于 1 ms。`verify` 校验 B0 的源文件、输入与逐例输出，再重跑全部候选。只有 `final` 在复核成功后打开留出语料，比较 B0、五个对照和入选模型。其标准输出为含各分区摘要、分套件和分语种计数、加载权重耗时、热态延迟以及相对 B0 和线性对照配对变化的 JSON。对同一份留出语料重复执行仅用于复现。
+
 ## 限制
 
 来源语言是语料标注，未逐条人工复标。能够隔离下载分片中的翻译连通组和规范化重合，不能保证不同来源的语义近似改写完全隔离。跨来源测试是界面文本和合成网页片段，需与真实浏览器行为分开解释。

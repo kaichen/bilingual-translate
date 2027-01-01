@@ -1,0 +1,2247 @@
+{
+  "wave": "c",
+  "sources": "8c5f941a60eabdf79fc789be98c1a6225131d0d2946ddf7230cdde32b397cbd3",
+  "historical": {
+    "freeze-a": "fdda10c5e1554442a3ae001412de8bf90c46c3eff70f4c989132935b30b572d3",
+    "result-a": "3cbd25fb058ddaf418841f67750c859a15d17434093dd2ff28348a6d796d863a"
+  },
+  "weights": {
+    "latin": {
+      "bytes": 98328,
+      "sha256": "a7c35f8a74e9e165c7f6dca12c39f9b2182da492521ed94c009b120083914fe9"
+    },
+    "compact": {
+      "bytes": 102586,
+      "sha256": "6a07fe5600724134bac303773b0eb33ff024b09879e16ed28423d35c3a462bdd"
+    },
+    "nonLatin": {
+      "bytes": 32784,
+      "sha256": "4c575c1837a451fea042a44dd4ba9436e7d284fb790ac821bea9c9f317e71f8a"
+    },
+    "cyrillic": {
+      "bytes": 12288,
+      "sha256": "2607cd21a44a5db1e9c41acfe9cfe67b39f6230bc0dc307f94048f2e7a31ea98"
+    },
+    "vocabulary": {
+      "bytes": 12288,
+      "sha256": "beeba46a8519a7d3a102142142782d0828c65927d0f9e41cf68c8460a5a80d88"
+    },
+    "calibration": {
+      "bytes": 3544,
+      "sha256": "a8a7836119d7d093e6c936f9047f4e6a1a09c925d1553bf639b5e9259bb5273b"
+    },
+    "identifiers": {
+      "bytes": 22,
+      "sha256": "a36d863baacecec150f4923da2a826184e4a588305f056578bffea8b0e8192dd"
+    },
+    "sharedScript": {
+      "bytes": 12296,
+      "sha256": "8023e6d9539c066cff0189dbd524257881c82fcf0f5825d4b1d3ff31af4b74b7"
+    },
+    "media": {
+      "bytes": 102586,
+      "sha256": "9040e198ff0403798fe6f09fab602c999cb79738027df524a42f88b138b4e9b3"
+    },
+    "media-nn": {
+      "bytes": 3544,
+      "sha256": "3d1d63d215f0e9fc2befa479c5b264f1877a3e3bceb5ae0cae39eb3fd8b46bb1"
+    },
+    "technical": {
+      "bytes": 102586,
+      "sha256": "84b311959f6b554418e205a92faef9092238c222c0642197c71b6190efd46bae"
+    },
+    "technical-nn": {
+      "bytes": 3544,
+      "sha256": "055a0b18e5435b87873a1e4c4079bb8336bb514ccdb975e201a8b0f5fa456696"
+    }
+  },
+  "candidates": {
+    "plain": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 2,
+        "compact": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "vocabulary"
+      ],
+      "bytes": 258274
+    },
+    "review": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 2,
+        "compact": true,
+        "route": 3.5,
+        "factor": 1
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "vocabulary"
+      ],
+      "bytes": 261818
+    },
+    "soft": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 2,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "vocabulary"
+      ],
+      "bytes": 261818
+    },
+    "tied": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 1,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "vocabulary"
+      ],
+      "bytes": 261818
+    },
+    "tied-soft": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1.8,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "vocabulary"
+      ],
+      "bytes": 261818
+    },
+    "codes": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 1,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "codes-soft": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1.8,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "names": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 1,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "names-soft": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1.8,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "terms": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 1,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "terms-soft": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "context": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "references": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "classical": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "cyrillic",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261840
+    },
+    "narrow": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.5
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "sharedScript",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261848
+    },
+    "narrow-high": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75
+      },
+      "keys": [
+        "latin",
+        "compact",
+        "nonLatin",
+        "sharedScript",
+        "calibration",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261848
+    },
+    "media": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "media"
+      },
+      "keys": [
+        "latin",
+        "media",
+        "nonLatin",
+        "sharedScript",
+        "media-nn",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261848
+    },
+    "technical": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical"
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "nonLatin",
+        "sharedScript",
+        "technical-nn",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261848
+    },
+    "regional": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 8,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical",
+        "regional": true
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "nonLatin",
+        "sharedScript",
+        "technical-nn",
+        "identifiers",
+        "vocabulary"
+      ],
+      "bytes": 261848
+    }
+  },
+  "winner": "regional",
+  "ranks": {
+    "plain": {
+      "qualified": false,
+      "release": false,
+      "worst": 0.020211299954065228,
+      "accuracy": 0.9924808805682082,
+      "missed": 52,
+      "bytes": 258274
+    },
+    "review": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.02067064768029398,
+      "accuracy": 0.9927561956344628,
+      "missed": 46,
+      "bytes": 261818
+    },
+    "soft": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.02067064768029398,
+      "accuracy": 0.9927518421025672,
+      "missed": 46,
+      "bytes": 261818
+    },
+    "tied": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.016536518144235186,
+      "accuracy": 0.9932576542715967,
+      "missed": 47,
+      "bytes": 261818
+    },
+    "tied-soft": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.01607717041800643,
+      "accuracy": 0.992879018868515,
+      "missed": 50,
+      "bytes": 261818
+    },
+    "codes": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.01240238860817639,
+      "accuracy": 0.9936630633780672,
+      "missed": 47,
+      "bytes": 261840
+    },
+    "codes-soft": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.011943040881947635,
+      "accuracy": 0.9932844279749853,
+      "missed": 50,
+      "bytes": 261840
+    },
+    "names": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.011483693155718878,
+      "accuracy": 0.9937815330802239,
+      "missed": 46,
+      "bytes": 261840
+    },
+    "names-soft": {
+      "qualified": true,
+      "release": false,
+      "worst": 0.011024345429490124,
+      "accuracy": 0.9934028976771422,
+      "missed": 49,
+      "bytes": 261840
+    },
+    "terms": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.00964630225080386,
+      "accuracy": 0.9938083067836124,
+      "missed": 49,
+      "bytes": 261840
+    },
+    "terms-soft": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9936854835495602,
+      "missed": 51,
+      "bytes": 261840
+    },
+    "context": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9936854835495602,
+      "missed": 51,
+      "bytes": 261840
+    },
+    "references": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9937743165723999,
+      "missed": 51,
+      "bytes": 261840
+    },
+    "classical": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9937743165723999,
+      "missed": 51,
+      "bytes": 261840
+    },
+    "narrow": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.00964630225080386,
+      "accuracy": 0.9940485984435863,
+      "missed": 49,
+      "bytes": 261848
+    },
+    "narrow-high": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9940485984435863,
+      "missed": 50,
+      "bytes": 261848
+    },
+    "media": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9940881235462461,
+      "missed": 51,
+      "bytes": 261848
+    },
+    "technical": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9941057530040991,
+      "missed": 51,
+      "bytes": 261848
+    },
+    "regional": {
+      "qualified": true,
+      "release": true,
+      "worst": 0.009515570934256055,
+      "accuracy": 0.9943345111740338,
+      "missed": 51,
+      "bytes": 261848
+    }
+  },
+  "regression": 320,
+  "fields": [
+    "correct",
+    "missed",
+    "redundant",
+    "outside",
+    "routed",
+    "nnCalls",
+    "outcomes"
+  ],
+  "inputs": {
+    "ui": {
+      "cases": 8763,
+      "translate": 4898,
+      "target": 2177,
+      "excluded": 1688,
+      "digest": "66b543f0b369e956035bdf6b6685ccd1031f205b14964038d5ac8a48d4ef2c5a",
+      "counts": {
+        "B0": [
+          6402,
+          91,
+          857,
+          1413,
+          0,
+          0,
+          "a9de098fbcd9fd60abc4f12bfadf8759519c1e002a2979671237f50a5bb4df50"
+        ],
+        "v1": [
+          8366,
+          150,
+          219,
+          28,
+          929,
+          929,
+          "043b91c769b1f7aa97704440c5c6828228d54238eced73e501d8a8a11038eb0d"
+        ],
+        "v2": [
+          8186,
+          13,
+          484,
+          80,
+          0,
+          0,
+          "8c523ef309a475227162145a31f1cc09a374f58d25dc7bf6a7a46b785fdf8136"
+        ],
+        "plain": [
+          8673,
+          25,
+          44,
+          21,
+          0,
+          0,
+          "eb524e72cc450cfd6f88af50e5bc6d180a65458f3ce55499d47ba8ebdedf770b"
+        ],
+        "review": [
+          8675,
+          23,
+          45,
+          20,
+          716,
+          716,
+          "eb7cd9e779bf08914b868e8dc5b763da6394d729db483919587e01cb506e9a65"
+        ],
+        "soft": [
+          8677,
+          22,
+          45,
+          19,
+          716,
+          716,
+          "6f567d9f8d1610edb1a3aed921662be7ceab41ad21076770cb4eb0eb79c965ac"
+        ],
+        "tied": [
+          8679,
+          23,
+          36,
+          25,
+          716,
+          716,
+          "bc78ac26d7885f358be236a7c42938bb7ed361750200cb465ec71777fa9e1844"
+        ],
+        "tied-soft": [
+          8676,
+          24,
+          35,
+          28,
+          716,
+          716,
+          "5158ee5421fdc43503b3d509a7ecdd9ed9854908460021f08683235ae50ec5e9"
+        ],
+        "codes": [
+          8688,
+          23,
+          27,
+          25,
+          693,
+          693,
+          "32e2ec193416c7bb53d6d290d3a86248a456ee5576b6c106bb44c910e7a1f9c2"
+        ],
+        "codes-soft": [
+          8685,
+          24,
+          26,
+          28,
+          693,
+          693,
+          "7940f6a04c9b932a5f8faed1a049b71af5290ef65a3873fc4cd179dff2c03c0b"
+        ],
+        "names": [
+          8691,
+          22,
+          25,
+          25,
+          692,
+          692,
+          "38bc66eda1273941de5fd6b4cad168146dd68aa97b7df500bd0edda5016e5ad9"
+        ],
+        "names-soft": [
+          8688,
+          23,
+          24,
+          28,
+          692,
+          692,
+          "7266947712e1713545530650fd6f0f29b41ea28453ec9f730a94dd5d8d9e4eea"
+        ],
+        "terms": [
+          8697,
+          20,
+          21,
+          25,
+          692,
+          692,
+          "6c06465e2547d13cbf271b1e9785f5b5252456ab585612b94840ddb2a5c9c90d"
+        ],
+        "terms-soft": [
+          8696,
+          22,
+          20,
+          25,
+          692,
+          692,
+          "0aadc5b030d6ef24a607132fe15ff3ed2131f5ff3797129addcfaa5e9721f719"
+        ],
+        "context": [
+          8696,
+          22,
+          20,
+          25,
+          692,
+          692,
+          "0aadc5b030d6ef24a607132fe15ff3ed2131f5ff3797129addcfaa5e9721f719"
+        ],
+        "references": [
+          8696,
+          22,
+          20,
+          25,
+          692,
+          692,
+          "0aadc5b030d6ef24a607132fe15ff3ed2131f5ff3797129addcfaa5e9721f719"
+        ],
+        "classical": [
+          8696,
+          22,
+          20,
+          25,
+          692,
+          692,
+          "0aadc5b030d6ef24a607132fe15ff3ed2131f5ff3797129addcfaa5e9721f719"
+        ],
+        "narrow": [
+          8701,
+          20,
+          21,
+          21,
+          692,
+          692,
+          "8a1335d19dc1666f66246d00125b92a46130175cfe18098225bc695f1a8a20b2"
+        ],
+        "narrow-high": [
+          8701,
+          21,
+          20,
+          21,
+          692,
+          692,
+          "1cc86d7d64003ed5cea54b1f4355796ab88c7e4583e041fd4abfc44b814d8596"
+        ],
+        "media": [
+          8700,
+          23,
+          20,
+          20,
+          688,
+          688,
+          "dcbe0779a98ab50420d3b2a395ebd3e38abc6eb0cba15a6a781398eb603e2fe9"
+        ],
+        "technical": [
+          8701,
+          22,
+          20,
+          20,
+          690,
+          690,
+          "5e91b1c6afca405258445d88a72d96308818b2731a5ddb9ba7507eb684388287"
+        ],
+        "regional": [
+          8701,
+          22,
+          20,
+          20,
+          690,
+          690,
+          "5e91b1c6afca405258445d88a72d96308818b2731a5ddb9ba7507eb684388287"
+        ]
+      }
+    },
+    "prose": {
+      "cases": 19674,
+      "translate": 10538,
+      "target": 5936,
+      "excluded": 3200,
+      "digest": "d83355081c4129dcb10238a004c3b693d2adef410974b0880107339d83d6f4c0",
+      "counts": {
+        "B0": [
+          16557,
+          72,
+          1638,
+          1407,
+          0,
+          0,
+          "4d422199e1d46cc24e308971ded3ad8c95d4041838b3b3ae18b0aad90254b472"
+        ],
+        "v1": [
+          19538,
+          47,
+          78,
+          11,
+          256,
+          275,
+          "fe283a95f09295d4399022dee7a45335edc0f65ab0ace4a8f232514299ab67ef"
+        ],
+        "v2": [
+          19484,
+          13,
+          157,
+          20,
+          0,
+          0,
+          "6c527208e239857cb5184e58a1143525d1316878fcf67a04232ba4a5846b60b9"
+        ],
+        "plain": [
+          19658,
+          3,
+          11,
+          2,
+          0,
+          0,
+          "d3304000130201bdc1aa56e9eb94c7bb4989f31a2f5915a078b85122049077ed"
+        ],
+        "review": [
+          19656,
+          3,
+          12,
+          3,
+          100,
+          100,
+          "42777e3c3b51b36e9b58c5f224a413a7acba1f8f0e7ff6a2ba8714bb9afe2bdd"
+        ],
+        "soft": [
+          19656,
+          3,
+          12,
+          3,
+          100,
+          100,
+          "42777e3c3b51b36e9b58c5f224a413a7acba1f8f0e7ff6a2ba8714bb9afe2bdd"
+        ],
+        "tied": [
+          19657,
+          3,
+          11,
+          3,
+          100,
+          100,
+          "b2a16e6f5ed11dd343a724f56f907316dd03f7d483630974dc2c755f762f55dc"
+        ],
+        "tied-soft": [
+          19656,
+          3,
+          11,
+          4,
+          100,
+          100,
+          "715c6f97bc1f79d346f67ec4e3d95e6e76609b12c59e38af7c94f19a045868f3"
+        ],
+        "codes": [
+          19657,
+          3,
+          11,
+          3,
+          100,
+          100,
+          "b2a16e6f5ed11dd343a724f56f907316dd03f7d483630974dc2c755f762f55dc"
+        ],
+        "codes-soft": [
+          19656,
+          3,
+          11,
+          4,
+          100,
+          100,
+          "715c6f97bc1f79d346f67ec4e3d95e6e76609b12c59e38af7c94f19a045868f3"
+        ],
+        "names": [
+          19657,
+          3,
+          11,
+          3,
+          100,
+          100,
+          "b2a16e6f5ed11dd343a724f56f907316dd03f7d483630974dc2c755f762f55dc"
+        ],
+        "names-soft": [
+          19656,
+          3,
+          11,
+          4,
+          100,
+          100,
+          "715c6f97bc1f79d346f67ec4e3d95e6e76609b12c59e38af7c94f19a045868f3"
+        ],
+        "terms": [
+          19656,
+          4,
+          11,
+          3,
+          100,
+          100,
+          "e80fdc401bbdf8243d505de113ad915e8bd9e935e3589602a0a88553ff8fc880"
+        ],
+        "terms-soft": [
+          19656,
+          4,
+          10,
+          4,
+          100,
+          100,
+          "d2086588a3e240a9f82f6df3f8647114b488b8658dbe6afd9ab1314212e535c8"
+        ],
+        "context": [
+          19656,
+          4,
+          10,
+          4,
+          100,
+          100,
+          "d2086588a3e240a9f82f6df3f8647114b488b8658dbe6afd9ab1314212e535c8"
+        ],
+        "references": [
+          19657,
+          4,
+          9,
+          4,
+          100,
+          100,
+          "8294c39b78a03f85a24834baedc6f1213b59c133b371ae812328143dd2714888"
+        ],
+        "classical": [
+          19657,
+          4,
+          9,
+          4,
+          100,
+          100,
+          "8294c39b78a03f85a24834baedc6f1213b59c133b371ae812328143dd2714888"
+        ],
+        "narrow": [
+          19658,
+          4,
+          8,
+          4,
+          100,
+          100,
+          "6ec8a70efd8bd31d83d930a8d7abd66fa29dc3260a703456faa89f508ced473b"
+        ],
+        "narrow-high": [
+          19658,
+          4,
+          8,
+          4,
+          100,
+          100,
+          "6ec8a70efd8bd31d83d930a8d7abd66fa29dc3260a703456faa89f508ced473b"
+        ],
+        "media": [
+          19656,
+          5,
+          9,
+          4,
+          94,
+          94,
+          "d9f65633357049a85f9ec5daafb0edcd975c4ee929ebaa12d4d3ebb75c432176"
+        ],
+        "technical": [
+          19657,
+          5,
+          8,
+          4,
+          99,
+          99,
+          "f01035522feae38f9277b1c8aa15c1034f2865a66ba0c7588d5b8e49b88b6846"
+        ],
+        "regional": [
+          19657,
+          5,
+          8,
+          4,
+          99,
+          99,
+          "f01035522feae38f9277b1c8aa15c1034f2865a66ba0c7588d5b8e49b88b6846"
+        ]
+      }
+    },
+    "wiki": {
+      "cases": 4349,
+      "translate": 2396,
+      "target": 1156,
+      "excluded": 797,
+      "digest": "57ffe8f003d75cb66fd2f9c0e9272ad6251c0a01d3df0d29a22b765a94b110f6",
+      "counts": {
+        "B0": [
+          4290,
+          19,
+          34,
+          6,
+          0,
+          0,
+          "647cb43956c8b9f111640cd64d7353bb79edbb283e0867e52700683d726aebec"
+        ],
+        "v1": [
+          4176,
+          63,
+          86,
+          24,
+          273,
+          409,
+          "43fb2f45e2ed08cfce78f2bc85759e72e5a5b043c7ca9ec2fd1c93a63e8732aa"
+        ],
+        "v2": [
+          4307,
+          6,
+          30,
+          6,
+          0,
+          0,
+          "2eedc10b3d08a6670500731790062b43ce37c6be6df441b4c26abbf10fa1a614"
+        ],
+        "plain": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "review": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "soft": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "tied": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "tied-soft": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "codes": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "codes-soft": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "names": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "names-soft": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "terms": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "terms-soft": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "context": [
+          4332,
+          4,
+          11,
+          2,
+          0,
+          0,
+          "3b92bc17edcdd76a29bdddde3aa34ce73cbb27b75101123ee872dd727f85951f"
+        ],
+        "references": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "classical": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "narrow": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "narrow-high": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "media": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "technical": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "regional": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ]
+      }
+    },
+    "unknown": {
+      "cases": 6120,
+      "translate": 3940,
+      "target": 0,
+      "excluded": 2180,
+      "digest": "19e73f43d6132db232345aef8a3b6f3435272805819132b7bbd2e67fc3cfbbe5",
+      "counts": {
+        "B0": [
+          5855,
+          84,
+          0,
+          181,
+          0,
+          0,
+          "803e1f50624809c5ee8e17a88535d76fb5c6305e7a504c5764fad50a6646846d"
+        ],
+        "v1": [
+          5369,
+          440,
+          0,
+          311,
+          941,
+          1563,
+          "aafd9684a95f87f2c13ddf81d4b069226b022acce0e78b8ceee9be76ef0b714b"
+        ],
+        "v2": [
+          6070,
+          6,
+          0,
+          44,
+          0,
+          0,
+          "15b14774fd461defdfaf7e3a504c60a697987a8e6c2e023dea5b7463c40d6b77"
+        ],
+        "plain": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "review": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "soft": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "tied": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "tied-soft": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "codes": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "codes-soft": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "names": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "names-soft": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "terms": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "terms-soft": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "context": [
+          6075,
+          8,
+          0,
+          37,
+          0,
+          0,
+          "d46e10091895508cc75777d76585339830c7fb0d237c8c92895411049918f068"
+        ],
+        "references": [
+          6076,
+          8,
+          0,
+          36,
+          0,
+          0,
+          "b82ba12296fc2ea4d50cac6f8e78738be75bb69e06b2368f2d21c4435ffca4c1"
+        ],
+        "classical": [
+          6076,
+          8,
+          0,
+          36,
+          0,
+          0,
+          "b82ba12296fc2ea4d50cac6f8e78738be75bb69e06b2368f2d21c4435ffca4c1"
+        ],
+        "narrow": [
+          6076,
+          8,
+          0,
+          36,
+          0,
+          0,
+          "b82ba12296fc2ea4d50cac6f8e78738be75bb69e06b2368f2d21c4435ffca4c1"
+        ],
+        "narrow-high": [
+          6076,
+          8,
+          0,
+          36,
+          0,
+          0,
+          "b82ba12296fc2ea4d50cac6f8e78738be75bb69e06b2368f2d21c4435ffca4c1"
+        ],
+        "media": [
+          6077,
+          7,
+          0,
+          36,
+          0,
+          0,
+          "dedb36337d980165abd3fecfa7751144dc3730344b55f58d5cf0460611401aae"
+        ],
+        "technical": [
+          6075,
+          8,
+          0,
+          37,
+          1,
+          1,
+          "84e513a1ce98bbeabc750937ba0ee037bface2591e27283c95ce0a16591cf338"
+        ],
+        "regional": [
+          6082,
+          8,
+          0,
+          30,
+          1,
+          1,
+          "221d84c5918c2b266f159559eeaa68a59ef33f2e6f1e757a53ec71ce41f22c24"
+        ]
+      }
+    },
+    "dom": {
+      "cases": 4000,
+      "translate": 4000,
+      "target": 4000,
+      "excluded": 0,
+      "digest": "b92d48baae459dfb50472871bbbbe79764183a98c9cd694a9918cd683923722d",
+      "counts": {
+        "B0": [
+          0,
+          1355,
+          2645,
+          0,
+          0,
+          0,
+          "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        ],
+        "v1": [
+          2608,
+          704,
+          704,
+          0,
+          587,
+          763,
+          "63013ae3d73a6d18644aea441c32406b898d2642eae3721052d3b514263e5e6f"
+        ],
+        "v2": [
+          3646,
+          6,
+          350,
+          0,
+          0,
+          0,
+          "c8964b0057a1d670de8c82bb3d3a51d6322f50c13bb955d5c98dae25ed17eb41"
+        ],
+        "plain": [
+          3939,
+          12,
+          49,
+          0,
+          0,
+          0,
+          "0e2057c1c5efd2ee5b116dadbe1a90770f265561bf8440bef76e1c47cac241ba"
+        ],
+        "review": [
+          3944,
+          8,
+          48,
+          0,
+          159,
+          160,
+          "955427c4fa3770aa691536457d3af95b706105955c0295cb0b5badf6fea2642c"
+        ],
+        "soft": [
+          3943,
+          9,
+          48,
+          0,
+          159,
+          160,
+          "fc023314e2b53eb9354c5a5d49c4043efe23f504548497f7f8fc9f793334c358"
+        ],
+        "tied": [
+          3952,
+          9,
+          39,
+          0,
+          159,
+          160,
+          "6a442eea0582e3336129544026ed17a2ca8de167a3a2d6b92da273d9d8eb217e"
+        ],
+        "tied-soft": [
+          3946,
+          11,
+          43,
+          0,
+          159,
+          160,
+          "6c77ee325f14e91ed62aa2e1934effb74e3c9cb390f56e106948fd832496fea3"
+        ],
+        "codes": [
+          3956,
+          9,
+          35,
+          0,
+          153,
+          154,
+          "dfd64023743574d37b5ba4a95f1646caa0caa3a4e300983913ce86400e17a18a"
+        ],
+        "codes-soft": [
+          3950,
+          11,
+          39,
+          0,
+          153,
+          154,
+          "a5aceb1cf326b7aaab54dbb710105f0a70c3eef72ac2525d543bbe3eee2bd651"
+        ],
+        "names": [
+          3957,
+          9,
+          34,
+          0,
+          153,
+          154,
+          "7776940ff5e0662158e885a85f95db336ba047f1c050ad8cbf25950e3bd27045"
+        ],
+        "names-soft": [
+          3951,
+          11,
+          38,
+          0,
+          153,
+          154,
+          "6b7afd4cf8f9034c9b5487f91c12d9b6cf46fe4a06fde9dde7ff154fb938d2fe"
+        ],
+        "terms": [
+          3955,
+          13,
+          32,
+          0,
+          153,
+          154,
+          "fc223d7f8787d978d8b2ac64f1a74fa63337772542a12d30835ee889e8653372"
+        ],
+        "terms-soft": [
+          3953,
+          13,
+          34,
+          0,
+          153,
+          154,
+          "6a1a97c2dec6949bc006a08409a9041371c08b7d0d5958829318fc8558c39b43"
+        ],
+        "context": [
+          3953,
+          13,
+          34,
+          0,
+          153,
+          154,
+          "6a1a97c2dec6949bc006a08409a9041371c08b7d0d5958829318fc8558c39b43"
+        ],
+        "references": [
+          3953,
+          13,
+          34,
+          0,
+          153,
+          154,
+          "6a1a97c2dec6949bc006a08409a9041371c08b7d0d5958829318fc8558c39b43"
+        ],
+        "classical": [
+          3953,
+          13,
+          34,
+          0,
+          153,
+          154,
+          "6a1a97c2dec6949bc006a08409a9041371c08b7d0d5958829318fc8558c39b43"
+        ],
+        "narrow": [
+          3956,
+          13,
+          31,
+          0,
+          153,
+          154,
+          "89b8e1b45f48e69c03048900b5eb83b91669787edc1c01e9badd546abbec9c33"
+        ],
+        "narrow-high": [
+          3956,
+          13,
+          31,
+          0,
+          153,
+          154,
+          "89b8e1b45f48e69c03048900b5eb83b91669787edc1c01e9badd546abbec9c33"
+        ],
+        "media": [
+          3957,
+          12,
+          31,
+          0,
+          147,
+          148,
+          "35b13e685eec0844549f985c05d6c6ddc71f2b32a0dac00c43eaf9dbb2d5c57c"
+        ],
+        "technical": [
+          3958,
+          12,
+          30,
+          0,
+          145,
+          146,
+          "86d45a2159382fab6683d2da82583cebc444f3c7e4400d11e73cfff7bb7174aa"
+        ],
+        "regional": [
+          3958,
+          12,
+          30,
+          0,
+          145,
+          146,
+          "86d45a2159382fab6683d2da82583cebc444f3c7e4400d11e73cfff7bb7174aa"
+        ]
+      }
+    },
+    "flat": {
+      "cases": 4000,
+      "translate": 4000,
+      "target": 4000,
+      "excluded": 0,
+      "digest": "68620d81a0cb9ae9630fae06b8602957ca87d4be076ced4e27b3750351a76e66",
+      "counts": {
+        "B0": [
+          0,
+          1355,
+          2645,
+          0,
+          0,
+          0,
+          "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        ],
+        "v1": [
+          2608,
+          704,
+          704,
+          0,
+          587,
+          763,
+          "63013ae3d73a6d18644aea441c32406b898d2642eae3721052d3b514263e5e6f"
+        ],
+        "v2": [
+          2330,
+          462,
+          1208,
+          0,
+          0,
+          0,
+          "a444eb18a374c9870a9f38b48ac9cb6f00b16414f7e683f40a8b800febb01d30"
+        ],
+        "plain": [
+          2012,
+          675,
+          1313,
+          0,
+          0,
+          0,
+          "5c20861087f80553f7bee0620e60489e920542430bed5b62cdbf47b37bf7b435"
+        ],
+        "review": [
+          2011,
+          670,
+          1319,
+          0,
+          57,
+          57,
+          "346fd27e12c5a00855ce5989c417232677f186c0b3443371c8e64330e77dfbfd"
+        ],
+        "soft": [
+          2012,
+          671,
+          1317,
+          0,
+          57,
+          57,
+          "5c20861087f80553f7bee0620e60489e920542430bed5b62cdbf47b37bf7b435"
+        ],
+        "tied": [
+          2013,
+          671,
+          1316,
+          0,
+          57,
+          57,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "tied-soft": [
+          2013,
+          674,
+          1313,
+          0,
+          57,
+          57,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "codes": [
+          2013,
+          671,
+          1316,
+          0,
+          57,
+          57,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "codes-soft": [
+          2013,
+          674,
+          1313,
+          0,
+          57,
+          57,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "names": [
+          2013,
+          672,
+          1315,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "names-soft": [
+          2013,
+          675,
+          1312,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "terms": [
+          2013,
+          679,
+          1308,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "terms-soft": [
+          2013,
+          680,
+          1307,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "context": [
+          2013,
+          679,
+          1308,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "references": [
+          2013,
+          679,
+          1308,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "classical": [
+          2013,
+          676,
+          1311,
+          0,
+          56,
+          56,
+          "00be254f2b3f72bb5521b163a0dc0183c10563c0c33effd000bdf59af37f3002"
+        ],
+        "narrow": [
+          2010,
+          676,
+          1314,
+          0,
+          56,
+          56,
+          "44d1d54f7e671007cf67aa4edfad9da9b2e6e13d33c00f9679297d3a57639ad6"
+        ],
+        "narrow-high": [
+          2010,
+          676,
+          1314,
+          0,
+          56,
+          56,
+          "44d1d54f7e671007cf67aa4edfad9da9b2e6e13d33c00f9679297d3a57639ad6"
+        ],
+        "media": [
+          2008,
+          675,
+          1317,
+          0,
+          57,
+          57,
+          "502e637a27be841e480e500a8cf7b2b629bd52adc94d0de4da67dcc356e4cdee"
+        ],
+        "technical": [
+          2009,
+          678,
+          1313,
+          0,
+          56,
+          56,
+          "df54fc236fe86b7035d7ca16add239601cb2efad8ca2089158ece44c29746bea"
+        ],
+        "regional": [
+          2009,
+          675,
+          1316,
+          0,
+          56,
+          56,
+          "df54fc236fe86b7035d7ca16add239601cb2efad8ca2089158ece44c29746bea"
+        ]
+      }
+    },
+    "legacy": {
+      "cases": 30320,
+      "translate": 21891,
+      "target": 13179,
+      "excluded": 5322,
+      "digest": "4a892e0e2fe5e4c9c3576c1deeefa4275eed62228efbe1882a7466b51c0f54fc",
+      "counts": {
+        "B0": [
+          21513,
+          2751,
+          3851,
+          2548,
+          0,
+          0,
+          "36acac20319ec988901684bbe78e160a21a932ce365f755d4242ed0f5482c937"
+        ],
+        "v1": [
+          30257,
+          24,
+          33,
+          6,
+          302,
+          309,
+          "91b7fba6d180af8adf869f5d8065770030e60378305da779152e08f6d65abf4a"
+        ],
+        "v2": [
+          30051,
+          25,
+          217,
+          27,
+          0,
+          0,
+          "cf76be657347bf201909bc5cb79b3354b59070e4da77bdd7715bc9e1e74ca628"
+        ],
+        "plain": [
+          30200,
+          47,
+          46,
+          27,
+          0,
+          0,
+          "39bde701c523f7f016bf1e9c7eb9ee461a0d0d6f54116bd8ad006895babe1be8"
+        ],
+        "review": [
+          30197,
+          44,
+          50,
+          29,
+          293,
+          293,
+          "d9f2c9afd17316593e809049f3af533b4e8e5a361ed03773da6cca50384ff48c"
+        ],
+        "soft": [
+          30197,
+          47,
+          47,
+          29,
+          293,
+          293,
+          "f8cab7ccf7428f985d22a804d493b8560294f8dd937b26129fdb384872d06916"
+        ],
+        "tied": [
+          30193,
+          47,
+          48,
+          32,
+          293,
+          293,
+          "eb89976d970845e2862ad31007401e56d99c7b489b065a23567c8beab9c7a23b"
+        ],
+        "tied-soft": [
+          30189,
+          46,
+          47,
+          38,
+          293,
+          293,
+          "7de78f33781b08b0a671fdcdc7c79dcd3e55e339255333d012e486953188ba0c"
+        ],
+        "codes": [
+          30193,
+          47,
+          48,
+          32,
+          293,
+          293,
+          "eb89976d970845e2862ad31007401e56d99c7b489b065a23567c8beab9c7a23b"
+        ],
+        "codes-soft": [
+          30189,
+          46,
+          47,
+          38,
+          293,
+          293,
+          "7de78f33781b08b0a671fdcdc7c79dcd3e55e339255333d012e486953188ba0c"
+        ],
+        "names": [
+          30193,
+          47,
+          48,
+          32,
+          293,
+          293,
+          "eb89976d970845e2862ad31007401e56d99c7b489b065a23567c8beab9c7a23b"
+        ],
+        "names-soft": [
+          30189,
+          46,
+          47,
+          38,
+          293,
+          293,
+          "7de78f33781b08b0a671fdcdc7c79dcd3e55e339255333d012e486953188ba0c"
+        ],
+        "terms": [
+          30193,
+          48,
+          47,
+          32,
+          293,
+          293,
+          "eb89976d970845e2862ad31007401e56d99c7b489b065a23567c8beab9c7a23b"
+        ],
+        "terms-soft": [
+          30194,
+          48,
+          46,
+          32,
+          293,
+          293,
+          "d300f2e9f20b9ae21d975d61abbfa015f188b731d2a230a404a5955b5c4fe8d8"
+        ],
+        "context": [
+          30194,
+          48,
+          46,
+          32,
+          293,
+          293,
+          "d300f2e9f20b9ae21d975d61abbfa015f188b731d2a230a404a5955b5c4fe8d8"
+        ],
+        "references": [
+          30194,
+          48,
+          46,
+          32,
+          293,
+          293,
+          "d300f2e9f20b9ae21d975d61abbfa015f188b731d2a230a404a5955b5c4fe8d8"
+        ],
+        "classical": [
+          30194,
+          48,
+          46,
+          32,
+          293,
+          293,
+          "d300f2e9f20b9ae21d975d61abbfa015f188b731d2a230a404a5955b5c4fe8d8"
+        ],
+        "narrow": [
+          30205,
+          48,
+          37,
+          31,
+          294,
+          294,
+          "cc999221299cd32cf7ba47589cf64e4c42f91acd2ac308ea6509b78aba59f7ed"
+        ],
+        "narrow-high": [
+          30202,
+          50,
+          36,
+          33,
+          294,
+          294,
+          "3d181615683770142291d64a6e83dd162607814a98530790381a6b7cd9c89ee2"
+        ],
+        "media": [
+          30197,
+          52,
+          38,
+          34,
+          271,
+          271,
+          "4a2a86906ce79f656440fdf2d5621ffc315bc75ea067afc903bac0c3eee1f189"
+        ],
+        "technical": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "00ca3b898f538c2f8db5ded9f95b5e8a150d49dceef43d5357bbd5caefb9e009"
+        ],
+        "regional": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "00ca3b898f538c2f8db5ded9f95b5e8a150d49dceef43d5357bbd5caefb9e009"
+        ]
+      }
+    }
+  }
+}

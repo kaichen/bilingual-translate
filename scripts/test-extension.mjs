@@ -260,7 +260,7 @@ try {
     }
     const runFullTinyTranslateWasm = !skipModels && !missingModelFile;
 
-    await save({
+    const ttConfig = await save({
         service: 'tinytranslate',
         sourceLanguages: ['en'],
         to: 'zh-Hans',
@@ -282,6 +282,35 @@ try {
         console.log('✓ TinyTranslate 设置页未就绪状态与测试按钮禁用校验');
         console.log('ℹ 跳过 TinyTranslate 完整 WASM 权重回归（未找到本地模型目录，可设置 TINYTRANSLATE_MODELS_DIR 启用）');
     } else {
+        // 仅在测试侧监听 Service Worker -> Offscreen Port 的 translate 指令，
+        // 保留 100% 真实 Offscreen + Worker + WASM 推理路径，用于核验微批次数与跨文档隔离。
+        await worker.evaluate(() => {
+            self.ttInferCalls = [];
+            const origConnect = chrome.runtime.connect.bind(chrome.runtime);
+            chrome.runtime.connect = (...args) => {
+                const port = origConnect(...args);
+                if (args[0]?.name === 'tinytranslate-offscreen') {
+                    const origPost = port.postMessage.bind(port);
+                    port.postMessage = (msg) => {
+                        if (msg?.type === 'translate') {
+                            self.ttInferCalls.push({
+                                id: msg.id,
+                                text: msg.text,
+                                isHtml: Boolean(msg.isHtml),
+                                src: msg.src,
+                                tgt: msg.tgt,
+                                beam: msg.beam,
+                            });
+                        }
+                        return origPost(msg);
+                    };
+                }
+                return port;
+            };
+        });
+        const ttInferCalls = () => worker.evaluate(() => self.ttInferCalls);
+        const resetTtInferCalls = () => worker.evaluate(() => { self.ttInferCalls = []; });
+
         const modelRequests = [];
         const serveLocalModel = async (rawUrl) => {
             const url = new URL(rawUrl);
@@ -372,6 +401,191 @@ try {
         assert.equal(await ttPage.locator('a').textContent(), 'the official guide');
         assert.equal(await ttPage.evaluate(() => document.querySelector('a') === window.ttLink), true);
         await ttPage.close();
+
+        // 1) 多短段微批翻译实测（混合纯文本短段与 ⟦1⟧ 内联链接短段）
+        await resetTtInferCalls();
+        const batchOriginals = [
+            'Getting started with local translation.',
+            'Open settings page now.',
+            'Manage browser extensions safely.',
+            'Read short guide first.',
+            'Clear cached offline model files.',
+            'Switch between light and dark themes.',
+        ];
+        await context.route('https://tinytranslate.test/batch', route => route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: [
+                '<article>',
+                '<p>Getting started with local translation.</p>',
+                '<p>Open <a href="#settings" data-k="s">settings page</a> now.</p>',
+                '<p>Manage browser extensions safely.</p>',
+                '<p>Read <a href="#docs" data-k="d">short guide</a> first.</p>',
+                '<p>Clear cached offline model files.</p>',
+                '<p>Switch between light and dark themes.</p>',
+                '</article>',
+            ].join(''),
+        }));
+        const batchTab = await openTab('https://tinytranslate.test/batch');
+        const batchPage = batchTab.page;
+        await batchPage.evaluate(() => {
+            window.batchLinks = Array.from(document.querySelectorAll('a'));
+            window.batchClicks = [false, false];
+            window.batchLinks.forEach((el, idx) => {
+                el.addEventListener('click', e => {
+                    e.preventDefault();
+                    window.batchClicks[idx] = true;
+                });
+            });
+        });
+
+        await batchTab.command('fullPage');
+        await batchPage.waitForFunction(
+            () => document.querySelectorAll('p[data-bt-single]').length === 6,
+            undefined,
+            { timeout: 45_000 },
+        );
+        const batchTranslated = await batchPage.locator('p').allTextContents();
+        assert.equal(batchTranslated.length, 6, '全部 6 个短段都应完成翻译');
+        for (const [idx, text] of batchTranslated.entries()) {
+            assert.match(text, /[\u4e00-\u9fff]/, `第 ${idx + 1} 段应产出真实中文译文，实际：${text}`);
+            assert.doesNotMatch(text, /<\/?[a-z][^>]*>|⟦|⟧|\n/i, `第 ${idx + 1} 段不应泄漏 HTML、占位符或跨段换行，实际：${text}`);
+        }
+        assert.equal(new Set(batchTranslated.map(s => s.trim())).size, 6, `6 个不同短段的译文不应串段重复：${JSON.stringify(batchTranslated)}`);
+
+        const batchLinkTexts = await batchPage.locator('a').allTextContents();
+        assert.equal(batchLinkTexts.length, 2, '两处内联 <a> 链接都应保留');
+        for (const linkText of batchLinkTexts) {
+            assert.ok(linkText.trim().length > 0, '内联 <a> 文本不应为空');
+        }
+        await batchPage.locator('a').nth(0).click();
+        await batchPage.locator('a').nth(1).click();
+        assert.equal(
+            await batchPage.evaluate(() => {
+                const links = Array.from(document.querySelectorAll('a'));
+                return links.length === 2
+                    && links[0] === window.batchLinks[0]
+                    && links[1] === window.batchLinks[1]
+                    && window.batchClicks[0]
+                    && window.batchClicks[1];
+            }),
+            true,
+            '微批翻译后内联 <a> DOM 节点身份与点击事件应全部保留',
+        );
+
+        const batchCalls = await ttInferCalls();
+        assert.ok(
+            batchCalls.length > 0 && batchCalls.length < batchOriginals.length,
+            `多短段微批应显著减少 WASM 推理次数（期望 < ${batchOriginals.length}，实际 ${batchCalls.length}）：${JSON.stringify(batchCalls)}`,
+        );
+        assert.ok(
+            batchCalls.some(call => call.text.includes('\n')),
+            `至少应有一笔多段合并后的 \\n 微批请求发往 WASM：${JSON.stringify(batchCalls)}`,
+        );
+        assert.equal(modelRequests.length, requiredModelFiles.length, '微批翻译期应持续离线复用 IDB 缓存');
+
+        await batchTab.command('restore');
+        assert.deepEqual(await batchPage.locator('p').allTextContents(), batchOriginals);
+        assert.deepEqual(await batchPage.locator('a').allTextContents(), ['settings page', 'short guide']);
+        await batchPage.close();
+        console.log(`✓ TinyTranslate 多短段微批实测（6 段 → ${batchCalls.length} 次 WASM 推理，内联 <a> 保留与还原无泄漏）`);
+
+        // 2) 跨文档 batchKey 隔离与单页关闭/取消隔离验证
+        await resetTtInferCalls();
+        const docA = await context.newPage();
+        await docA.goto(base + 'options.html');
+        await docA.locator('h1').first().waitFor();
+        const docB = await context.newPage();
+        await docB.goto(base + 'options.html');
+        await docB.locator('h1').first().waitFor();
+
+        const submitTtBatch = (page, texts) => page.evaluate(({ texts, routeId }) => Promise.all(
+            texts.map((origin) => chrome.runtime.sendMessage({
+                type: 'translate',
+                service: 'tinytranslate',
+                purpose: 'page',
+                requestId: crypto.randomUUID(),
+                origin,
+                routeId,
+                useCache: false,
+            })),
+        ), { texts, routeId: ttConfig.routeId });
+
+        const docATexts = ['Apple orchard in autumn.', 'Orange juice is sweet.', 'Banana bread recipe.'];
+        const docBTexts = ['Ocean waves at sunset.', 'Mountain snow in winter.', 'Forest trail map.'];
+        const [docAResults, docBResults] = await Promise.all([
+            submitTtBatch(docA, docATexts),
+            submitTtBatch(docB, docBTexts),
+        ]);
+        for (const [label, list] of [['docA', docAResults], ['docB', docBResults]]) {
+            assert.equal(list.length, 3, `${label} 应返回 3 条结果`);
+            for (const item of list) {
+                assert.equal(item.success, true, `${label} 翻译应成功：${JSON.stringify(item)}`);
+                assert.match(item.result ?? '', /[\u4e00-\u9fff]/, `${label} 应返回真实中文：${JSON.stringify(item)}`);
+                assert.doesNotMatch(item.result ?? '', /<\/?[a-z][^>]*>|⟦|⟧|\n/i, `${label} 不应出现串段换行或标签泄漏：${JSON.stringify(item)}`);
+            }
+        }
+        assert.equal(
+            new Set([...docAResults, ...docBResults].map(r => r.result.trim())).size,
+            6,
+            '两个标签页各自 3 段译文应完全独立无串扰',
+        );
+
+        const isoCalls = await ttInferCalls();
+        assert.ok(isoCalls.length > 0 && isoCalls.length < 6, `同文档内应正常微批（期望 < 6，实际 ${isoCalls.length}）`);
+        for (const call of isoCalls) {
+            const hasA = /Apple|Orange|Banana/.test(call.text);
+            const hasB = /Ocean|Mountain|Forest/.test(call.text);
+            assert.notEqual(hasA && hasB, true, `跨文档 batchKey 严禁混批，发现混批载荷：${call.text}`);
+        }
+
+        // 单页关闭隔离：docA 正在翻译长段与短段时关闭 docA，docB 同批短段仍正常完成并返回中文
+        const longTextA = 'WebAssembly lets developers run near-native code inside modern browsers while maintaining strong memory safety and sandboxing guarantees across complex offline neural translation pipelines.';
+        const docAClosing = docA.evaluate(({ longTextA, routeId }) => Promise.all([
+            chrome.runtime.sendMessage({
+                type: 'translate', service: 'tinytranslate', purpose: 'page',
+                requestId: crypto.randomUUID(), origin: longTextA, routeId, useCache: false,
+            }),
+            chrome.runtime.sendMessage({
+                type: 'translate', service: 'tinytranslate', purpose: 'page',
+                requestId: crypto.randomUUID(), origin: 'Queued item from closing tab.', routeId, useCache: false,
+            }),
+        ]), { longTextA, routeId: ttConfig.routeId }).catch(() => null);
+        const docBSurvivorTexts = ['Save current document.', 'Open recent projects.', 'Check system status.'];
+        const docBSurvivorPromise = submitTtBatch(docB, docBSurvivorTexts);
+        await delay(25);
+        await docA.close();
+        await docAClosing;
+
+        const docBSurvivorResults = await docBSurvivorPromise;
+        assert.equal(docBSurvivorResults.length, 3);
+        for (const item of docBSurvivorResults) {
+            assert.equal(item.success, true, `另一标签页关闭不应影响 docB 返回译文：${JSON.stringify(item)}`);
+            assert.match(item.result ?? '', /[\u4e00-\u9fff]/, `docB 应返回真实中文：${JSON.stringify(item)}`);
+        }
+
+        // 单条取消隔离：docB 显式 cancelTranslation 取消其中一条请求，不影响同页兄弟短段正常返回
+        const cancelPair = await docB.evaluate(async ({ longTextA, routeId }) => {
+            const cancelId = crypto.randomUUID();
+            const keepId = crypto.randomUUID();
+            const pCancel = chrome.runtime.sendMessage({
+                type: 'translate', service: 'tinytranslate', purpose: 'page',
+                requestId: cancelId, origin: longTextA, routeId, useCache: false,
+            });
+            const pKeep = chrome.runtime.sendMessage({
+                type: 'translate', service: 'tinytranslate', purpose: 'page',
+                requestId: keepId, origin: 'Restore default settings.', routeId, useCache: false,
+            });
+            await new Promise(r => setTimeout(r, 15));
+            await chrome.runtime.sendMessage({ type: 'cancelTranslation', requestId: cancelId });
+            const [cancelledRes, keptRes] = await Promise.all([pCancel, pKeep]);
+            return { cancelledRes, keptRes };
+        }, { longTextA, routeId: ttConfig.routeId });
+        assert.equal(cancelPair.cancelledRes.success, false, '被取消的请求应返回失败');
+        assert.equal(cancelPair.cancelledRes.cancelled, true, '被取消的请求应标记 cancelled=true');
+        assert.equal(cancelPair.keptRes.success, true, `同页兄弟请求不应受取消影响：${JSON.stringify(cancelPair.keptRes)}`);
+        assert.match(cancelPair.keptRes.result ?? '', /[\u4e00-\u9fff]/, `同页兄弟请求应返回真实中文：${JSON.stringify(cancelPair.keptRes)}`);
+        await docB.close();
+        console.log(`✓ TinyTranslate 跨文档 batchKey 隔离（${isoCalls.length} 次 WASM 推理零混批）与单页关闭/取消隔离`);
 
         settings.once('dialog', dialog => dialog.accept());
         await clearBtn.click();

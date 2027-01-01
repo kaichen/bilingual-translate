@@ -11,4 +11,6 @@ export const variants = {
     'tied-soft': {...defaults, ...neural, ...close, factor: .6, shared: 1.8},
     codes: {...defaults, ...neural, ...close, codes: true},
     'codes-soft': {...defaults, ...neural, ...close, factor: .6, shared: 1.8, codes: true},
+    names: {...defaults, ...neural, ...close, codes: true, names: true, wordMargin: 8},
+    'names-soft': {...defaults, ...neural, ...close, factor: .6, shared: 1.8, codes: true, names: true, wordMargin: 8},
 };

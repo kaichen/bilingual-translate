@@ -68,4 +68,15 @@ test('标识符候选只依赖训练分布，普通单词仍走原模型', () =>
     assert.deepEqual(predict('en', ['de']).ranges, [[0, 5]]);
     assert.deepEqual(predict('en', ['ru']).ranges, []);
     assert.deepEqual(predict('fr', [], 'Chapter 4').ranges, [[0, 9]]);
+    const words = compose({...models, codes: supported(data), lookup: () => new Uint8Array(6)},
+        {...defaults, wordMargin: 8});
+    assert.deepEqual(words.predict({text: 'CHAPTER 4', to: 'fr'}).ranges, [[0, 9]]);
+});
+
+test('短标题有一个外文品牌时，保留本地文字的语种证据和完整区间', () => {
+    const runner = compose({...models, nonLatin: value => /[a-z]/i.test(value) ? {} : {lang: 'ja', margin: 6}},
+        {...defaults, names: true});
+    const text = 'StreamPlayer 操作';
+    assert.deepEqual(runner.predict({text, to: 'ja'}).ranges, []);
+    assert.deepEqual(runner.predict({text, to: 'en'}).ranges, [[0, text.length]]);
 });

@@ -67,14 +67,14 @@ export function compose(models, options) {
             for (let i = 1; i < cuts.length; i++) {
                 const start = cuts[i - 1], end = cuts[i];
                 const part = text.slice(start, end);
-                if (models.codes && identifier(part)) {
+                let result = infer(part);
+                if (models.codes && identifier(part) && !(result.known && result.margin >= (options.wordMargin ?? Infinity))) {
                     const {sources = [], to} = input;
                     if (!models.codes.has(to) && (!sources.length || sources.some(l => models.codes.has(l)))) {
                         ranges.push([start, end]);
                     }
                     continue;
                 }
-                let result = infer(part);
                 if (result.length < 60 && result.scores && result.margin < options.route) {
                     result = models.review(part, models, result, options.factor);
                     nn++;

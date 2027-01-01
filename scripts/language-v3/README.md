@@ -142,3 +142,7 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 `mise exec -- pnpm exec node scripts/language-v3/train-identifiers.mjs` 从三份界面训练数据按语言统计 40 字符以内含大写字母与数字、无小写字母的 ASCII 串。每个语种存一个 16 位计数，另加 `--check` 核对重训结果。只看形态，不保存码值或具体词。462 条中，出现量达到最大值一半的语种有英语和日语。目标语在此集合时保留原文，指定来源时需与集合有交集。总权重 261,840 字节。
 
 `mise exec -- pnpm exec node scripts/language-v3/compare.mjs codes codes-soft --diagnostics`。相对 tied、tied-soft，界面均少 9 次多送、23 次 NN 路由，DOM 均少 4 次多送。其余主来源和固定回归不变。codes-soft 在界面为 24/26/28，DOM 为 11/39/0，两个补充诊断来源分别为 25/39/25 和 251/413/253。局限是同一标识符可以跨语言沿用，训练分布不保证代表新软件。
+
+## 词义与品牌混排
+
+对照 `names` 和 `names-soft`。当大写编号串的词表命中且分差至少为 8 时保留原语言判断。短标题在首次字系判定失败、含两字以上本地文字以及一个拉丁字母品牌词时，额外用本地文字推断，区间仍覆盖全段。界面分别为 22/25/25、23/24/28，DOM 分别为 9/34/0、11/38/0。两候选相对 codes、codes-soft 在界面上各少 1 条漏译、2 条多送，Kdenlive 少 1 条多送，LibreOffice、正文、百科、未见语种和 v1 计数不变。

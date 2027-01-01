@@ -36,6 +36,10 @@ export function classify(input, models, options) {
             // 标题中的技术缩写和品牌词不改变送译区间。
             const clean = text.replace(/\b[A-Z][A-Z0-9._+-]+\b/gu, ' ');
             if (clean !== text) result = models.nonLatin(clean);
+            if (options.names && !result.lang && han + kana + hangul + cyr >= 2 &&
+                (clean.match(/\p{Script=Latin}+/gu) ?? []).length === 1) {
+                result = models.nonLatin(clean.replace(/\p{Script=Latin}+/gu, ' '));
+            }
         }
         if (result.lang) return {...(models.correct ? models.correct(text, result) : result), length};
     }

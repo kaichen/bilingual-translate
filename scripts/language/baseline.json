@@ -1,0 +1,102 @@
+{
+  "source": "676601c79e3e609ec62b0fe42f6b3995a5aa5192",
+  "seed": 701,
+  "checks": {
+    "entrypoints/utils/common.ts": "47ab0dd5448841c417529925ecb5cf0cb7b8e042de8b475790ae62acbbdf0d92",
+    "entrypoints/utils/lang-detect.ts": "02bab9930a2ccec40d3f4091112e817a2a212d7c1d4045dfd788d77e0b7d3f7a",
+    "scripts/language/generator.mjs": "2adbbf3162a171a992ce66910ede3dfcdc2f4b9edd85e1c9eabfb3b6d461d512",
+    "scripts/language/evaluate.mjs": "0ef0894c7d5681e35ccca2da69b644420ff412b289e7d014248bb4dcf35abacc",
+    "scripts/language/splits.json": "7cf506e3bd8a364a4e08e7a811f0ecbdabee99d223b0f65a7b08caa5ef44e045",
+    "scripts/language/phrases.json": "f17330060c45c08e52f504b1c1c5f209d022913c541f65ce37bcc3e46d12879a"
+  },
+  "inputs": "4a892e0e2fe5e4c9c3576c1deeefa4275eed62228efbe1882a7466b51c0f54fc",
+  "outcomes": "36acac20319ec988901684bbe78e160a21a932ce365f755d4242ed0f5482c937",
+  "total": {
+    "cases": 30320,
+    "correct": 21513,
+    "nnCalls": 0,
+    "routed": 0,
+    "translate": 21891,
+    "target": 13179,
+    "excluded": 5322,
+    "missed": 2751,
+    "redundant": 3851,
+    "outside": 2548
+  },
+  "suites": {
+    "mono": {
+      "cases": 10000,
+      "correct": 8451,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 4958,
+      "target": 3906,
+      "excluded": 1136,
+      "missed": 106,
+      "redundant": 672,
+      "outside": 771,
+      "identified": 7766,
+      "unknown": 820
+    },
+    "mixed": {
+      "cases": 10000,
+      "correct": 4333,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 11694,
+      "target": 5260,
+      "excluded": 3046,
+      "missed": 2464,
+      "redundant": 2483,
+      "outside": 1063
+    },
+    "stress": {
+      "cases": 10000,
+      "correct": 8511,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 5043,
+      "target": 3817,
+      "excluded": 1140,
+      "missed": 115,
+      "redundant": 660,
+      "outside": 714
+    },
+    "boundary": {
+      "cases": 104,
+      "correct": 74,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 52,
+      "target": 52,
+      "excluded": 0,
+      "missed": 26,
+      "redundant": 4,
+      "outside": 0
+    },
+    "inline": {
+      "cases": 72,
+      "correct": 0,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 72,
+      "target": 72,
+      "excluded": 0,
+      "missed": 40,
+      "redundant": 32,
+      "outside": 0
+    },
+    "split": {
+      "cases": 144,
+      "correct": 144,
+      "nnCalls": 0,
+      "routed": 0,
+      "translate": 72,
+      "target": 72,
+      "excluded": 0,
+      "missed": 0,
+      "redundant": 0,
+      "outside": 0
+    }
+  }
+}

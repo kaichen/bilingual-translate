@@ -52,8 +52,10 @@ function showSlowModelHint() {
 if (typeof window !== 'undefined') window.addEventListener('pagehide', cancelAllTranslations);
 
 // 页面侧的语言闸。仅 Chrome 原生服务将原文语言过滤交给后台检测器，本地下载模型保留常规 sourceLanguages 页面闸。
-export function shouldSkipByLanguage(text: string): boolean {
-  return shouldSkipTranslation(text, config.to, servicesType.isNativeAI(config.service) ? [] : config.sourceLanguages);
+export function shouldSkipByLanguage(text: string, sourceLanguage?: string): boolean {
+  const sources = servicesType.isNativeAI(config.service) ? [] : config.sourceLanguages;
+  if (sourceLanguage) return sourceLanguage === config.to || (sources.length > 0 && !sources.includes(sourceLanguage));
+  return shouldSkipTranslation(text, config.to, sources);
 }
 
 /**
@@ -78,7 +80,7 @@ export async function translateText(origin: string, _context: string = '', optio
   const purpose = options.service ? 'subtitle' : 'page';
 
   // 如果目标语言与当前文本语言相同，直接返回原文
-  if (!skipLanguageCheck && shouldSkipByLanguage(origin)) {
+  if (!skipLanguageCheck && shouldSkipByLanguage(origin, options.sourceLanguage)) {
     return origin;
   }
 
@@ -89,7 +91,8 @@ export async function translateText(origin: string, _context: string = '', optio
   if (signal.aborted) throw new TranslationCancelledError();
 
   const beam = servicesType.isLocalModel(service) ? decodeBeam(origin, purpose, options.priority) : undefined;
-  const dedupeKey = JSON.stringify([beam, routeId, purpose, service, config.to, useCache, origin]);
+  const sourceLanguage = servicesType.isLocalModel(service) ? options.sourceLanguage : undefined;
+  const dedupeKey = JSON.stringify([beam, routeId, purpose, service, config.to, sourceLanguage, useCache, origin]);
   const attachWaiter = (entry: InFlightEntry): Promise<string> => {
     return new Promise<string>((resolve, reject) => {
       let settled = false;
@@ -151,7 +154,7 @@ export async function translateText(origin: string, _context: string = '', optio
     try {
       if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
       const response = await browser.runtime.sendMessage({
-        type: 'translate', origin, service, purpose, routeId, requestId, timeout,
+        type: 'translate', origin, service, purpose, routeId, requestId, timeout, sourceLanguage,
         priority: currentPriority, batchOrder: currentBatchOrder, useCache,
       } satisfies TranslateRequest) as TranslationResponse;
       if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
@@ -190,6 +193,8 @@ export function cancelAllTranslations() {
  * 翻译参数接口
  */
 export interface TranslateOptions {
+  /** 站点在当前正文块上明确标注的原文语言。 */
+  sourceLanguage?: string;
   /** 字幕跟随播放器独立取消。 */
   signal?: AbortSignal;
   priority?: RequestPriority;

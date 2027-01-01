@@ -1,4 +1,6 @@
 import { collectTranslationTargets, getTranslationTargetSourceKey, type TranslationTarget } from '../dom';
+import { options } from '../../config/option';
+import { resolvePageLanguage } from '../../utils/common';
 import { getMainDomain } from './index';
 
 let xShowMorePendingTargets = new WeakSet<Element>();
@@ -200,13 +202,20 @@ export function isXDomain(): boolean {
     return getMainDomain(location.href) === 'x.com';
 }
 
+// X 在每条帖子上单独标注语言。只取正文自身的 lang，避免继承界面语言。
+export function getXPostLanguage(node: HTMLElement): string | undefined {
+    if (!node.lang || !isXDomain() || !node.closest('article')) return;
+    const language = resolvePageLanguage('', node.lang);
+    return options.to.some(option => option.value === language) ? language : undefined;
+}
+
 export function getXScanRoots(): Element[] {
     const roots = new Set<Element>();
     const addRoot = (node: Element | null | undefined) => {
         if (node) roots.add(node);
     };
 
-    addRoot(document.querySelector('main[role="main"]'));
+    addRoot(document.querySelector('main'));
     addRoot(document.querySelector('[data-testid="primaryColumn"]'));
 
     document.querySelectorAll('[role="dialog"], [aria-label^="Timeline:"]').forEach(root => {
@@ -215,7 +224,7 @@ export function getXScanRoots(): Element[] {
 
     document.querySelectorAll('article').forEach(article => {
         addRoot(
-            article.closest('[aria-label^="Timeline:"], [role="dialog"], [data-testid="primaryColumn"], main[role="main"]') ||
+            article.closest('[aria-label^="Timeline:"], [role="dialog"], [data-testid="primaryColumn"], main') ||
             article.parentElement
         );
     });

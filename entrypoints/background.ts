@@ -72,12 +72,12 @@ async function translate(message: TranslateRequest, owner: string, site?: string
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
         const batchOrder = priority === 'visible' || priority === 'prefetch' ? message.batchOrder : undefined;
-        const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority, batchOrder);
+        const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority, batchOrder, message.sourceLanguage);
         // 页面已在切段前占位。字幕、输入框和直接消息在同一服务入口补齐保护。
         const result = await translateWithProtectedUrls(origin, async text => {
             const beam = servicesType.isLocalModel(service) ? decodeBeam(text, purpose, priority) : undefined;
             const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
-                ? cache.ticket(site, buildKey(text, { ...config, service, beam })) : undefined;
+                ? cache.ticket(site, buildKey(text, { ...config, service, beam, sourceLanguages: task.route.sources })) : undefined;
             const cached = ticket && await cache.get(ticket);
             controller.signal.throwIfAborted();
             task.check();

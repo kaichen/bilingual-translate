@@ -625,6 +625,21 @@ try {
         await docB.close();
         console.log(`✓ TinyTranslate 跨文档 batchKey 隔离（${isoCalls.length} 次 WASM 推理零混批）与单页关闭/取消隔离`);
 
+        // 新版 X 的英文回复曾被当成德语，自动检测模式下会请求未安装的语言包。
+        await save({ sourceLanguages: [] });
+        const xUrl = 'https://x.com/example/status/123';
+        await context.route(xUrl, route => route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: '<main><article><div dir="auto" class="whitespace-pre-wrap letterforms-chirp" lang="en">'
+                + '<span>That caused my issues? How do I make that make sense? Great article</span></div></article></main>',
+        }));
+        const xTab = await openTab(xUrl);
+        await xTab.command('fullPage');
+        await xTab.page.waitForSelector('article [data-bt-translated]');
+        assert.match(await xTab.page.locator('article').textContent(), /[一-鿿]/);
+        await xTab.page.close();
+        await save({ sourceLanguages: ttConfig.sourceLanguages });
+
         // 模拟已授权但离线的回环端点。带 emoji 的单段由 WebGPU 拒绝，最终使用真实 WASM。
         await worker.evaluate(() => {
             self.paceAttempts = 0;

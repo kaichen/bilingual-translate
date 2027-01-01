@@ -153,6 +153,17 @@ describe('Chrome 翻译管线', () => {
         await Promise.all([n1Rejected, n2Rejected]);
     });
 
+    it('按帖子语言筛选，同一词在不同语言下独立送入本地模型', async () => {
+        config.service = services.tinytranslate;
+        config.sourceLanguages = ['en', 'fr'];
+        send.mockResolvedValueOnce({ success: true, result: '疼痛' })
+            .mockResolvedValueOnce({ success: true, result: '面包' });
+        const results = await Promise.all(['en', 'fr', 'ja', 'zh-Hans'].map(sourceLanguage =>
+            translateText('pain', '', { sourceLanguage })));
+        expect(results).toEqual(['疼痛', '面包', 'pain', 'pain']);
+        expect(send.mock.calls).toMatchObject([[{ sourceLanguage: 'en' }], [{ sourceLanguage: 'fr' }]]);
+    });
+
     it('同一短句的交互请求与普通请求独立推理', async () => {
         config.service = services.tinytranslate;
         send.mockResolvedValueOnce({ success: true, result: '快译' })

@@ -60,6 +60,7 @@ export interface RequestBatchOrder {
 export interface TranslateRequest {
     type: 'translate';
     origin: string;
+    sourceLanguage?: string;
     service: string;
     routeId: string;
     purpose: TranslationPurpose;

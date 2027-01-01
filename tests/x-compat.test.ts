@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { collectTranslationTargets, getTranslationTargetSourceText, grabAllNode } from "../entrypoints/main/dom";
+import { collectTranslationTargets, getTranslationTargetSourceText, grabAllNode, grabTranslationTarget } from "../entrypoints/main/dom";
+import { getXScanRoots } from "../entrypoints/main/site-rules/x-timeline";
 
 vi.mock("@/entrypoints/main/trans", () => ({
   handleBtnTranslation: vi.fn(),
@@ -133,6 +134,38 @@ describe("X.com site compatibility rule", () => {
       "Create a test user",
       "Use the control app to verify the change.",
     ]);
+  });
+
+  it("selects article blocks and replies in the X layout without data-testid", () => {
+    setXUrl("https://x.com/oxidativestate/status/2135459143511359999");
+    document.body.innerHTML = `
+      <main>
+        <article>
+          <h1 data-article-part="title">An article title</h1>
+          <div data-article-part="byline">Jane Doe</div>
+          <div data-article-part="body"><div class="x-article-body"><div data-article-body-html>
+            <p dir="auto"><span>A paragraph with </span><strong>emphasis</strong>.</p>
+            <figure><p>Embedded media</p></figure>
+            <h3 dir="auto">A section heading</h3>
+            <ul><li>A list item</li></ul>
+            <blockquote>A quotation</blockquote>
+          </div></div></div>
+        </article>
+        <section><article role="none">
+          <div dir="auto">Reply author</div>
+          <div dir="auto" class="whitespace-pre-wrap letterforms-chirp"><span>A reply without lang.</span></div>
+          <div aria-hidden="true" class="whitespace-pre-wrap letterforms-chirp">Compose a reply</div>
+        </article></section>
+      </main>
+    `;
+
+    expect(getXScanRoots()).toEqual([document.querySelector("main")]);
+    expect(collectTranslationTargets(document.body).map(getTranslationTargetSourceText)).toEqual([
+      "An article title", "A paragraph with emphasis.", "A section heading", "A list item", "A quotation",
+      "A reply without lang.",
+    ]);
+    const hovered = grabTranslationTarget(document.querySelector("strong"));
+    expect(hovered && hovered.host).toBe(document.querySelector("p"));
   });
 
   it("selects tweet bodies from the photo view conversation rail without translating media or controls", () => {

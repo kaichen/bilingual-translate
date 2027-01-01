@@ -18,7 +18,7 @@ import {
 } from "@/entrypoints/main/dom";
 import { throttle } from "@/entrypoints/utils/common";
 import { getSiteRule, selectorList } from './site-rules';
-import { getXScanRoots, isXDomain, prepareXTranslationTarget, watchXRoute } from './site-rules/x-timeline';
+import { getXPostLanguage, getXScanRoots, isXDomain, prepareXTranslationTarget, watchXRoute } from './site-rules/x-timeline';
 import { config } from "@/entrypoints/config/config";
 import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
@@ -351,7 +351,8 @@ export function autoTranslateEnglishPage() {
     });
     mutationObserver.observe(document.body, {
         childList: true, subtree: true, characterData: true, attributes: true,
-        attributeFilter: ['hidden', 'aria-hidden', 'contenteditable', 'translate', ...(isX ? ['data-testid', 'lang'] : [])],
+        attributeFilter: ['hidden', 'aria-hidden', 'contenteditable', 'translate',
+            ...(isX ? ['data-testid', 'lang', 'data-article-part', 'data-article-body-html'] : [])],
     });
 }
 
@@ -461,7 +462,8 @@ async function translateTarget(
     const key = getTranslationTargetSourceKey(target);
     const entry = markTargetProcessing(target, key);
     const signal = entry.controller.signal;
-    if (!segment.source || shouldSkipByLanguage(segment.source)) return;
+    const sourceLanguage = getXPostLanguage(node);
+    if (!segment.source || shouldSkipByLanguage(segment.source, sourceLanguage)) return;
 
     const session = generation;
     const anchor = target.kind === 'node-group' ? target.anchor : undefined;
@@ -488,6 +490,7 @@ async function translateTarget(
                 started = true;
                 const translated = await translateText(text, '', {
                     skipLanguageCheck: true,
+                    sourceLanguage,
                     priority,
                     batchOrder,
                     onScheduleHandle,

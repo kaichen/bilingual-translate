@@ -2,6 +2,11 @@ import type {SiteRule} from "./index";
 import {debugLog, isSpecialContent} from "./shared";
 
 const X_TRANSLATION_SELECTOR = [
+    // 新版 X 的帖子和独立阅读页共用文章标记，回复正文不一定有 lang。
+    "[data-article-part='title']",
+    "[data-article-body-html] > :is(p, h1, h2, h3, h4, h5, h6, blockquote)",
+    "[data-article-body-html] > :is(ul, ol) > li",
+    "article div[dir='auto'].whitespace-pre-wrap.letterforms-chirp:not([aria-hidden='true'])",
     "[data-testid='tweetText']",
     "[data-testid='twitter-article-title']",
     "[data-testid='UserDescription']",
@@ -30,7 +35,8 @@ export function shouldSkipTwitterElement(node: any): boolean {
         return true;
     }
 
-    if (node.matches?.(X_TRANSLATION_SELECTOR)) {
+    // 悬停在正文内的单词或强调标签上时，按所属正文块处理。
+    if (node.closest?.(X_TRANSLATION_SELECTOR)) {
         return false;
     }
 

@@ -92,3 +92,9 @@ mise exec -- pnpm exec node scripts/language-v4/experiment.mjs verify d
 `mise exec -- pnpm exec node scripts/language-v4/sensitivity.mjs sparse formulas headings` 改变偏好种子，重复输入不进正式分母。六组固定偏好均过线。换偏好后，最高同语多送率在 GTK 从 1.570% 降到 1.211%，LibreOffice 从 1.159% 降到 0.891%，darktable 从 1.837% 降到 1.252%。相对 formulas，Shotcut 在多组偏好下最高多送率从 1.030% 升到 1.099%，旧开发组多漏 1 条，固定回归仍为 320/320。
 
 对词表阈值、残差网络重训、双网络融合和基于三折训练预测的 13 个系数另做了对照。最后一种将 darktable 的漏译从 71 降至 65，却将 GTK 的同语多送从 20 提高到 25 次，未采用。
+
+## 新快照的开放压力测试
+
+为检查同域迁移，`agent-python -B scripts/language-v4/open_articles.py --fetch` 仅取历史开放的 51 个未见语种和 11 个已知语种。使用不同的已知语种行组，排除已有原文、D/E 文本标识和所有历史文章组，保留 8,559 条已知和 27,789 条其他语种。它们仅用于开放诊断，不替代五个正式组或两轮盲测。校验见 `test_partitions.py`。
+
+`mise exec -- pnpm exec node scripts/language-v4/articles.mjs headings` 复现。固定种子 6301、6302。在已知语种上，B0 的漏译/多送/范围外为 33/69/5，headings 为 16/42/1。漏译 0.336%，同语多送 1.991%。在其他语种上，两者为 337/0/698 和 34/0/75，后者漏译 0.189%。没有同语分母。

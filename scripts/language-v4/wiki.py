@@ -32,9 +32,9 @@ def cached(path, url, span, limit, download):
     return path.read_bytes()
 
 
-def metadata(lang, download):
+def metadata(lang, download, shard=None):
     url = ('https://huggingface.co/datasets/wikimedia/wikipedia/resolve/' +
-           SOURCES['revision'] + '/' + SOURCES['shards'][lang])
+           SOURCES['revision'] + '/' + (shard or SOURCES['shards'][lang]))
     cache = RAW / 'wiki'
     tail = cached(cache / (lang + '.footer'), url, '-65536', 65536, download)
     size = int.from_bytes(tail[-8:-4], 'little') + 8

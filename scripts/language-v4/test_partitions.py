@@ -59,3 +59,15 @@ class Partitions(TestCase):
                 self.assertEqual(set(counts), set(UNKNOWN['de'.index(wave)::2]))
             texts.update(current)
             groups.update(ids)
+        for name in ('known', 'other'):
+            path = ROOT / 'open' / (name + '.jsonl')
+            if not path.exists():
+                continue
+            rows = [json.loads(s) for s in path.read_bytes().splitlines()]
+            current = {key(r['text']) for r in rows}
+            ids = {r['group'] for r in rows}
+            self.assertEqual(len(current), len(rows))
+            self.assertTrue(current.isdisjoint(texts) and ids.isdisjoint(groups))
+            self.assertTrue(set(UNKNOWN).isdisjoint(r['lang'] for r in rows))
+            texts.update(current)
+            groups.update(ids)

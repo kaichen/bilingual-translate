@@ -36,10 +36,18 @@ export function send(result, input, options) {
     if (!length) return false;
     if (length >= 60 || !lang) return sendParagraph(result, input);
     if (scores) {
-        if (!sources.length) return lang !== to || margin < options.target;
         const first = Math.max(...scores);
+        // 同语证据相近时可以保留原文。显式来源单独比较，避免无关备选拖累判断。
+        if (!sources.length) {
+            if (lang === to) return margin < options.target;
+            const target = latin.indexOf(to);
+            return target < 0 || scores[target] < first - (options.tie ?? 0);
+        }
+        if (lang === to && margin > (options.same ?? Infinity)) return false;
         return sources.some(source => source !== to && scores[latin.indexOf(source)] >= first - options.source);
     }
+    const other = {'zh-Hans': 'ja', ja: 'zh-Hans', uk: 'ru', ru: 'uk'}[lang];
+    if (sources.length && !sources.includes(lang) && sources.includes(other) && options.shared) return margin <= options.shared;
     if (lang === to) return margin <= .1;
     return !sources.length || sources.includes(lang) || margin <= .3;
 }
@@ -60,6 +68,12 @@ export function compose(models, options) {
                 if (result.length < 60 && result.scores && result.margin < options.route) {
                     result = models.review(part, models, result, options.factor);
                     nn++;
+                }
+                if (options.unseen && result.scores && result.length < 60 && !result.known) {
+                    const {scores} = result;
+                    scores[0] += options.unseen;
+                    const [a, b] = scores.slice().sort().reverse();
+                    result = {...result, lang: latin[scores.indexOf(a)], margin: a - b};
                 }
                 if (send(result, input, options)) ranges.push([start, end]);
             }

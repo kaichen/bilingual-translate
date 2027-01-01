@@ -34,3 +34,12 @@ test('只从有独立正文的推断输入剥离外文括注', () => {
     const quote = '简介（' + 'This paragraph supplies the full description. '.repeat(4) + '）';
     assert.equal(body(quote), quote);
 });
+
+test('短句近似平局时区分自动、明确指定和模型不支持的目标语', () => {
+    const r = {length: 8, lang: 'fr', margin: .5, scores: [5, 5.5, 1, 0, -1, 2]};
+    const policy = {...defaults, tie: .75, same: 1};
+    assert.equal(send(r, {to: 'en'}, policy), false);
+    assert.equal(send(r, {to: 'nl'}, policy), true);
+    assert.equal(send(r, {to: 'en', sources: ['fr']}, policy), true);
+    assert.equal(send(r, {to: 'fr', sources: ['ja', 'de']}, policy), false);
+});

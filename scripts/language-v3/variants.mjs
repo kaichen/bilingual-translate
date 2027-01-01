@@ -1,0 +1,12 @@
+import { defaults } from './pipeline.mjs';
+
+// 仅开发时横向比较。固定实际参数，冻结后不允许从盲测结果重新选型。
+const neural = {route: 3.5, factor: 1};
+const close = {source: 3.5, shared: 1, unseen: 1, tie: .75, same: 1};
+export const variants = {
+    plain: {...defaults},
+    review: {...defaults, ...neural},
+    soft: {...defaults, ...neural, factor: .6},
+    tied: {...defaults, ...neural, ...close},
+    'tied-soft': {...defaults, ...neural, ...close, factor: .6, shared: 1.8},
+};

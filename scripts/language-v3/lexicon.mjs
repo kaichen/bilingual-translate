@@ -35,10 +35,12 @@ export function scoreLatin(text, infer, lookup, weight = 1, englishBias = 0) {
     const scores = infer(tokens);
     const penalty = weight / (16 * Math.sqrt(tokens.length));
     const matches = new Uint32Array(classes);
+    let known = false;
     scores[0] += englishBias;
     for (const word of tokens) {
         const costs = lookup?.(word);
         if (!costs) continue;
+        known = true;
         for (let k = 0; k < classes; k++) {
             scores[k] -= costs[k] * penalty;
             if (costs[k] <= 19) matches[k]++;
@@ -47,5 +49,5 @@ export function scoreLatin(text, infer, lookup, weight = 1, englishBias = 0) {
     const first = Math.max(...scores), k = scores.indexOf(first);
     let second = -Infinity;
     for (let i = 0; i < classes; i++) if (i !== k) second = Math.max(second, scores[i]);
-    return {lang: latin[k], scores, margin: first - second, coverage: matches[k] / tokens.length};
+    return {lang: latin[k], scores, margin: first - second, coverage: matches[k] / tokens.length, known};
 }

@@ -55,8 +55,10 @@ export function classify(input, models, options) {
         if (guess.lang !== 'ru' || !long) return {...guess, length};
         const {words, frequent, grams} = models.profile(text.replace(/[^\p{Script=Cyrillic}]+/gu, ' '), 'ru');
         const d = guess.margin / Math.sqrt(cyr);
-        const clear = d > .5 && extra < 2 && !/[æăĕç]/iu.test(text) &&
-            ((grams > .51 && d > 1.2 && words > .07) || (grams > .37 && words + grams > .55 && frequent > 0));
+        // 俄语变格会拉低整词覆盖。字符组合足够密集时仍可识别，另筛含异语特有字母的文本。
+        const clear = d > .5 && extra < 2 && !/[æăĕçö]/iu.test(text) &&
+            ((grams > .62 && d > 1 && !extra) || (grams > .51 && d > 1.2 && words > .07) ||
+                (grams > .37 && words + grams > .55 && frequent > 0));
         if (clear) return {...guess, length};
         return {length, possible: grams > .31 && d > .35 ? 'ru' : undefined};
     }
@@ -64,15 +66,17 @@ export function classify(input, models, options) {
     const result = scoreLatin(text, models.latin, models.lookup, options.weight, options.bias);
     const {lang, margin, coverage} = result;
     if (!long || !['en', 'fr'].includes(lang)) return {...result, length};
-    // 论文条目可能沿用外文题名。作者、年份、页码齐全时保留原文列表的弱匹配。
+    // 论文条目可能沿用外文题名。作者、年份、页码齐全时，单凭题名无法确认来源语言。
     const reference = /\b(?:1[5-9]|20)\d{2}[a-z]?\b/u.test(input) &&
         /\p{Lu}[\p{L}-]+,\s+\p{Lu}\.|\b\p{Lu}\.\s|\bet al[. ]/u.test(input) &&
         /\d+\s*[-–]\s*\d+|\bpp?\.\s*\d+/iu.test(input);
-    if (reference) return {length, possible: lang};
+    if (reference) return {length};
     // 字符模型总会给出第一名。需有词汇覆盖和相邻字符的共同证据才能按同语跳过。
     const {words, frequent, grams} = models.profile(text, lang);
     const score = .15 * margin / Math.sqrt(n) + grams + .5 * words + .45 * frequent + .7 * coverage;
-    const strongWords = coverage >= options.coverage || (grams >= .65 && frequent >= .2 && coverage >= .3 && margin > 1.7 * Math.sqrt(n));
-    if (score >= options.support && strongWords && grams >= .55) return {...result, length};
+    const established = (coverage >= .55 && grams >= .64 && words > .2) ||
+        (coverage >= .32 && grams >= .68 && words >= .4 && frequent >= .23 && margin > 1.7 * Math.sqrt(n));
+    const supported = coverage >= options.coverage || (coverage >= .4 && margin > 1.7 * Math.sqrt(n));
+    if (established || (score >= options.support && supported && grams >= .55)) return {...result, length};
     return {length, possible: score >= 1.2 ? lang : undefined};
 }

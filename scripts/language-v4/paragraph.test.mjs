@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { letters } from '../language-v3/evidence.mjs';
+import { refine } from './paragraph.mjs';
+
+test('中文段落保留书名中的假名，书名外有假名时不改判', () => {
+    const check = text => refine(text, {lang: 'ja', length: letters(text)}, {}, {}).lang;
+    const prose = '这篇文章讲述了作者第一次访问东京时的经历。'.repeat(4);
+    assert.equal(check(prose + '书名为《さくらの季節》。'), 'zh-Hans');
+    assert.equal(check(prose + '《さくらの季節》を読む。'), 'ja');
+});
+
+test('西里尔文字需有词或密集字组支持，异文字符、书目和低分保留拒判', () => {
+    const models = {
+        profile: () => ({grams: .46, words: .12}),
+        nonLatin: () => ({signed: 6}),
+    };
+    const text = 'Уже скоро начнутся длинные зимние вечера и в саду зажгутся цветные огни.'.repeat(2);
+    const check = (suffix, override) => refine(text + suffix, {length: letters(text + suffix)},
+        {...models, ...override}, {});
+    assert.equal(check('').lang, 'ru');
+    assert.equal(check(' ө').lang, undefined);
+    assert.equal(check(' С. 15').lang, undefined);
+    assert.equal(check('', {nonLatin: () => ({signed: -.2})}).lang, undefined);
+    assert.equal(check('', {profile: () => ({grams: .46, words: 0})}).lang, undefined);
+});

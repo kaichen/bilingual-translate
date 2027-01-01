@@ -8,19 +8,22 @@ import { variants } from '../language-v3/variants.mjs';
 import { create as cyrillic } from '../language-v3/search/cyr-short.mjs';
 import { vocabulary } from '../language/v2/vocabulary.mjs';
 import { classify, evidence, tableSize } from './nonlatin.mjs';
-import { classify as recognize } from '../language-v3/evidence.mjs';
+import { classify as recognize, letters } from '../language-v3/evidence.mjs';
 import { boundaries } from '../language-v3/boundaries.mjs';
+import { sendParagraph } from '../language/v2/paragraph.mjs';
+import { refine } from './paragraph.mjs';
 
 const formulas = {...variants.regional, glyph: 6, labels: true, formulas: true};
 const spacing = {...formulas, spacing: true};
 const acronym = {...spacing, wordMargin: 3.5, acronym: true};
+const headings = {...acronym, titleTie: 1.25};
 export const candidates = {
     sparse: {...variants.regional},
     glyph4: {...variants.regional, glyph: 4},
     glyph6: {...variants.regional, glyph: 6},
     labels: {...variants.regional, glyph: 6, labels: true},
-    formulas, spacing, acronym,
-    headings: {...acronym, titleTie: 1.25},
+    formulas, spacing, acronym, headings,
+    paragraphs: {...headings, paragraphs: true},
 };
 
 // 标题中的中西文间距和标点只提供小幅修正，日期与句子不计。
@@ -109,6 +112,11 @@ export function partition(models, options) {
         let nn = 0;
         for (let i = 1; i < cuts.length; i++) {
             const a = cuts[i - 1], b = cuts[i], part = text.slice(a, b);
+            if (options.paragraphs && part.length >= 60 && letters(part) >= 60) {
+                const refined = refine(part, infer(part), models, options);
+                if (sendParagraph(refined, {to, sources})) ranges.push([a, b]);
+                continue;
+            }
             const result = policy(part, to, sources).predict({text: part, to, sources});
             if (result.ranges.length) ranges.push([a, b]);
             nn += result.nn;

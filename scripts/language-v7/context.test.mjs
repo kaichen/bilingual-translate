@@ -7,7 +7,7 @@ const lead = 'La première salle présente les enquêtes et les observations de 
 const near = 'Les archives de cette bibliothèque contiennent également plusieurs photographies de ces fouilles.';
 const input = {text: book, to: 'fr', neighbors: [lead, near]};
 const sent = {ranges: [[0, book.length]], nn: 1}, skipped = {ranges: [], nn: 1};
-const french = () => 'fr';
+const french = Object.assign(() => 'fr', {supports: () => false});
 
 test('完整外语正文不被同页主语种覆盖，正文引用书目时也保留送译', () => {
     for (const text of ['The library was founded in 1908 and its first director published five books.',
@@ -18,6 +18,22 @@ test('完整外语正文不被同页主语种覆盖，正文引用书目时也�
         const full = {ranges: [[0, text.length]], nn: 0};
         assert.equal(contextual({...input, text}, full, french, 'pair'), full);
     }
+});
+
+test('专名列表需原文本身支持且两邻段一致，单向回退不能影响来源指定或局部区间', () => {
+    const text = 'Frederick North, Walter Brand, Susan Davis, Peter Sims, Angus Smith, John Andrews and Sarah Bloom.';
+    const raw = {...input, text}, full = {ranges: [[0, text.length]], nn: 0}, empty = {ranges: [], nn: 0};
+    const yes = Object.assign(() => 'fr', {supports: () => true});
+    const no = Object.assign(() => 'fr', {supports: () => false});
+    const clash = Object.assign(s => s === lead ? 'fr' : 'en', {supports: () => true});
+    assert.equal(contextual(raw, full, no, 'roster'), full);
+    assert.equal(contextual(raw, full, clash, 'roster'), full);
+    assert.equal(contextual({...raw, neighbors: [lead]}, full, yes, 'roster'), full);
+    assert.deepEqual(contextual(raw, full, yes, 'roster'), empty);
+    const different = {...raw, to: 'en', neighbors: [lead + ' La suite du catalogue.', near]};
+    assert.deepEqual(contextual(different, empty, yes, 'index'), full);
+    assert.equal(contextual({...different, sources: ['en']}, empty, yes, 'index'), empty);
+    assert.equal(contextual({...different, slots: [{start: 0, end: text.length}]}, empty, yes, 'index'), empty);
 });
 
 test('单个正文和另一条书目不能覆盖具有独立短语的外文题名', () => {
@@ -48,7 +64,7 @@ test('书目紧跟外语正文时保留完整句，不能让邻段覆盖独立�
     ];
     for (const text of samples) {
         const full = {ranges: [[0, text.length]], nn: 0};
-        for (const mode of ['pair', 'list', 'agree', 'fallback']) {
+        for (const mode of ['pair', 'list', 'agree', 'fallback', 'roster', 'index']) {
             assert.equal(contextual({...input, text}, full, french, mode), full);
         }
     }

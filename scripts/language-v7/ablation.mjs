@@ -4,7 +4,7 @@ import { grade } from '../language/evaluate.mjs';
 import { example, LANGUAGES } from '../language/generator.mjs';
 import { development } from './banks.mjs';
 import { candidates, create, resources } from './pipeline.mjs';
-import { contextual, entry, reader } from './context.mjs';
+import { contextual, entry, names, reader } from './context.mjs';
 
 function comparisons(rows, auto, modes) {
     const options = candidates.editions;
@@ -13,7 +13,7 @@ function comparisons(rows, auto, modes) {
     const scores = Object.fromEntries(modes.map(k => [k, {missed: 0, redundant: 0, outside: 0, fixed: 0, lost: 0}]));
     for (const row of rows) {
         const {text, neighbors} = row.input;
-        if (!neighbors.length || !entry(text)) continue;
+        if (!neighbors.length || (!entry(text) && !names(text))) continue;
         const cases = auto ? LANGUAGES.map(to => example(row.id, 'check',
             [{id: row.id, text, lang: row.expected[0].lang}], {to})) : [row];
         for (const sample of cases) {

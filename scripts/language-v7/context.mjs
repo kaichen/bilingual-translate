@@ -1,7 +1,7 @@
 // 只在书目或专名列表缺少独立句法时考虑上下文。完整外语句、局部选区和用户原文列表保持原判。
-import { letters, classify, scripts } from '../language-v3/evidence.mjs';
+import { body, letters, classify, scripts } from '../language-v3/evidence.mjs';
 import { classifier } from '../language-v3/latin.mjs';
-import { lexicon } from '../language-v3/lexicon.mjs';
+import { lexicon, scoreLatin } from '../language-v3/lexicon.mjs';
 import { vocabulary } from '../language/v2/vocabulary.mjs';
 import { classify as nonLatin } from '../language-v4/nonlatin.mjs';
 import { refine } from '../language-v4/paragraph.mjs';
@@ -48,7 +48,7 @@ export function reader(data, options) {
         latin: classifier(data.latin), lookup: lexicon(data.technical),
         profile: vocabulary(data.vocabulary), nonLatin: nonLatin(data.sparse),
     };
-    return text => {
+    function read(text) {
         const result = refine(text, classify(text, models, options), models, options);
         if (result.lang || result.possible) return result.lang;
         const n = letters(text);
@@ -56,7 +56,35 @@ export function reader(data, options) {
         if (n - han - kana - hangul - cyr - lat > .2 * n) return 'other';
         if (n > 90 && lat + cyr > .9 * n &&
             ['en', 'fr', 'ru'].every(lang => models.profile(text, lang).grams < .45)) return 'other';
+    }
+    // 对暂时无法确认的专名列表，复核原文自己的字符方向，不让邻段单独提供语种。
+    read.supports = (text, to) => {
+        if (!['en', 'fr', 'ru'].includes(to) || read(text)) return false;
+        const possible = classify(text, models, options).possible;
+        if (possible) return possible === to;
+        const part = body(text);
+        return to !== 'ru' && scripts(part).lat > .75 * letters(part) &&
+            scoreLatin(part, models.latin, models.lookup, options.weight, options.bias).lang === to;
     };
+    return read;
+}
+
+export function names(text) {
+    return text.length >= 60 && /[,;:]/u.test(text) && capped(text) >= .3 && letters(text) >= 60 &&
+        !edition(text) && !formatting(text);
+}
+
+function reviewNames(text, to, neighbors, read, mode, sent) {
+    const [first, next] = neighbors;
+    if (!narrative(first)) return;
+    const lead = read(first);
+    if (!lead) return;
+    if (sent) {
+        if (next && lead === to && read(next) === to && read.supports(text, to)) return false;
+    } else if (mode === 'index' && lead !== to && letters(first) > 84 && !grammar.test(text.toLowerCase())) {
+        // 不同语种的首段只能让缺少语法的名单回退送译。冲突的正文不表决。
+        if (!next || !narrative(next) || read(next) === lead) return true;
+    }
 }
 
 export function contextual(input, decision, read, mode) {
@@ -64,6 +92,13 @@ export function contextual(input, decision, read, mode) {
     if (!neighbors?.length || sources?.length || slots?.length || hints?.length || input.page || input.local) return decision;
     if (decision.ranges.length && (decision.ranges.length !== 1 ||
         decision.ranges[0][0] !== 0 || decision.ranges[0][1] !== text.length)) return decision;
+    if (mode === 'index' || mode === 'roster') {
+        if (names(text)) {
+            const send = reviewNames(text, to, neighbors, read, mode, !!decision.ranges.length);
+            if (send !== undefined) return {...decision, ranges: send ? [[0, text.length]] : []};
+        }
+        mode = 'list';
+    }
     if (!entry(text)) return decision;
     const voices = neighbors.filter(narrative);
     if (!voices.length) return decision;

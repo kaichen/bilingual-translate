@@ -8,7 +8,10 @@ const agree = {...editions, contextMode: 'agree'};
 const pair = {...editions, contextMode: 'pair'};
 const fallback = {...editions, contextMode: 'fallback'};
 const list = {...editions, contextMode: 'list'};
-export const candidates = {list, agree, pair, fallback, editions};
+const roster = {...editions, contextMode: 'roster'};
+const index = {...editions, contextMode: 'index'};
+export const finalists = {index, roster, list, editions};
+export const candidates = {...finalists, agree, pair, fallback};
 
 export function create(data, options) {
     const original = base(data, options);

@@ -16,7 +16,7 @@ import { committed, score } from '../language-v4/experiment.mjs';
 import { open } from '../language-v4/banks.mjs';
 import { manifest as previous } from '../language-v6/experiment.mjs';
 import { blind, development, root } from './banks.mjs';
-import { candidates, create, resources } from './pipeline.mjs';
+import { finalists as candidates, create, resources } from './pipeline.mjs';
 import { rank, rotate, select } from './rank.mjs';
 
 const dir = 'scripts/language-v7/';

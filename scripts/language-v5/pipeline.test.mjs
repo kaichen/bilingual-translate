@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { review, sentence } from './pipeline.mjs';
+import { review, russian, sentence } from './pipeline.mjs';
 
 const a = '🧭 An illustrated introduction to the history of the old canals in the city.';
 const b = 'A short book on transport policy and urban development in modern Europe.';
@@ -35,4 +35,16 @@ test('专名之间需有能独立识别的英语正文，书目、异文和本�
     for (const detail of [' 1991–2011', ' ISBN 0123456', ' ١٩٩٢', ' 说明']) {
         assert.equal(sentence(phrase + detail, score), false);
     }
+});
+
+test('西里尔字母的长专名仍需字符证据，乌克兰字符和证据稀疏的页码引用可回退', () => {
+    const article = 'Крупные сибирские города и старинные торговые пути восточной части страны.';
+    const script = () => ({signed: 18});
+    const profile = () => ({grams: .42});
+    assert.equal(russian(article, true, script, profile), false);
+    assert.equal(russian(article, true, () => ({signed: -1}), profile), true);
+    assert.equal(russian(article + ' Історія', true, script, profile), true);
+    const book = 'Журнал европейских авторов, материалы конференции по проблемам экологии, 2002. С. 20.';
+    assert.equal(russian(book, false, script, profile), true);
+    assert.equal(russian(book, false, script, () => ({grams: .8})), false);
 });

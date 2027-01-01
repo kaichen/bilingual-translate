@@ -1,4 +1,5 @@
 import { candidates as previous, create as base } from '../language-v4/pipeline.mjs';
+import { classify } from '../language-v4/nonlatin.mjs';
 import { classifier } from '../language-v3/latin.mjs';
 import { lexicon, scoreLatin } from '../language-v3/lexicon.mjs';
 import { body, letters } from '../language-v3/evidence.mjs';
@@ -9,7 +10,8 @@ export { resources } from '../language-v4/pipeline.mjs';
 const imprints = previous.imprints;
 const cautious = {...imprints, cautious: true};
 const syntax = {...cautious, syntax: true};
-export const candidates = {syntax, cautious, imprints};
+const inflections = {...syntax, inflections: true};
+export const candidates = {inflections, syntax, cautious, imprints};
 
 // 仅复查完整语义单元。保留底层的分段、显式来源决策和实际前向次数。
 export function review(input, decision, audit) {
@@ -45,13 +47,32 @@ export function sentence(part, score) {
     return lang === 'en' && coverage > .65 && margin > Math.sqrt(size);
 }
 
+// 俄语音译人名和变格词会降低整词命中率。复核词尾时仍需常见字组和字符分类器共同支持。
+export function russian(part, sent, script, profile) {
+    if (!/\p{Script=Cyrillic}/u.test(part)) return sent;
+    const pages = /[Сс]\.\s*\d+\b|\b\d+\s+[сС]\.(?:\s|$)/iu.test(part);
+    if (!sent && (!pages || part.includes('\u00a0') || !/\b(?:1[5-9]|20)\d{2}\b/u.test(part))) return sent;
+    if (sent && (pages || /[æăĕçö]|(?=\p{Script=Cyrillic})[^а-яё]|(?:^|[^\p{L}])[А-ЯЁ]\./iu.test(part))) return sent;
+    const text = body(part);
+    const suffixes = (text.match(/(?:ск(?:ая|ий|ие|их|ого|ой|им|ое|ому)|ая|ые|ое|ого|ыми|ость|ние|ения)(?!\p{L})/giu) ?? []).length;
+    if ((suffixes >= 2) !== sent) return sent;
+    const clean = text.replace(/[^\p{Script=Cyrillic}]+/gu, ' ');
+    const cyr = letters(clean);
+    if (cyr <= .8 * letters(text)) return sent;
+    const {grams} = profile(clean, 'ru');
+    if (!sent) return grams < .57;
+    return !(grams > .39 && script(clean).signed > Math.sqrt(cyr));
+}
+
 export function create(data, options) {
     const original = base(data, options);
     if (!options.cautious) return original;
     const latin = classifier(data.latin), lookup = lexicon(data.technical), profile = vocabulary(data.vocabulary);
+    const script = options.inflections && classify(data.sparse);
     const score = s => scoreLatin(s, latin, lookup, options.weight, options.bias);
 
     function audit(part, to, sent) {
+        if (to === 'ru') return russian(part, sent, script, profile);
         if (options.syntax && ((to === 'en' && sent) || (to === 'fr' && !sent)) &&
             sentence(part, score)) return to !== 'en';
         if (sent || (to !== 'en' && to !== 'fr')) return sent;
@@ -75,6 +96,7 @@ export function create(data, options) {
 
     return {predict(input) {
         const result = original.predict(input);
-        return input.to === 'en' || input.to === 'fr' ? review(input, result, audit) : result;
+        return input.to === 'en' || input.to === 'fr' || (script && input.to === 'ru') ?
+            review(input, result, audit) : result;
     }};
 }

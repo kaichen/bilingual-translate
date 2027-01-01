@@ -133,6 +133,20 @@ mise exec -- pnpm exec node scripts/language/evaluate.mjs scripts/language/v2/pi
 
 相比 safe8，NN 在界面上少送 73 条同语，增加 2 条漏译。相比 safe7，范围外多送 29 条。用 `sensitivity.mjs nn` 可在同一批界面原文上重放不同偏好。
 
+## 冻结与复核
+
+每轮固定比较 B0、v1 和 8 个候选。源文件指纹覆盖扩展入口、语言实验的源码和输入清单、项目依赖清单及锁文件。冻结文件记录二进制摘要、每组输入及逐例正确性摘要，各计数按 `scoreFields` 声明的顺序存放。计时不参与冻结文件的相等性校验。
+
+```sh
+# 在对应冻结提交上复核，默认不读取盲测
+mise exec -- pnpm exec node scripts/language/v2/experiment.mjs verify a
+mise exec -- pnpm exec node scripts/language/v2/check-chrome.mjs a
+```
+
+新一轮用 `select <批次>` 生成冻结文件。检查开发集、测试与类型后提交，再运行 `final <批次>`。批次为 a、b 或 c。程序核对 HEAD 中的冻结文件、当前源码与权重，重新选择并核对开发集，然后仅对指定批次运行 B0、v1 和胜出方案。原始计数与时延保存在本地 `.agents/out/language-v2/holdout-<批次>.json`，不覆盖已有文件。重放历史轮次需使用该轮冻结提交和独立输出目录。
+
+Chrome 检查只使用开放数据，在离线空白页注入内存权重，逐例比较 Node 与实际浏览器返回的 UTF-16 区间和 NN 前向次数。另用真实节点检查样式隐藏、受保护内容、局部送译、链接身份、撤销和过期响应。测试翻译使用本地文本替换。
+
 ## 限制
 
 语种采用来源标签。WiLI 不提供可用于分组的完整百科页面 ID，按段落排除文本重合，不能排除语义近似改写。部分引文的可见语种与来源标签不一致，仍保留原标签并计分。未知语言指模型训练标签之外的语言，部分与已知语言共用文字体系。词表散列有碰撞，字系提示不能可靠区分全部方言和专名。评测不衡量译文质量或真实流量占比。

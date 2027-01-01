@@ -51,3 +51,24 @@ export function scoreLatin(text, infer, lookup, weight = 1, englishBias = 0) {
     for (let i = 0; i < classes; i++) if (i !== k) second = Math.max(second, scores[i]);
     return {lang: latin[k], scores, margin: first - second, coverage: matches[k] / tokens.length, known};
 }
+
+// 只复核分差小的短句。代价的单位是 1/16，既看整句，也看最能区分语种的词。
+export function supportsTarget(text, lookup, target) {
+    const tokens = words(text);
+    let cost = 0, strongest = 0, winner = -1;
+    for (const token of tokens) {
+        const costs = lookup(token);
+        if (!costs) {
+            cost = Infinity;
+            continue;
+        }
+        cost += costs[target];
+        const [first, second] = Uint8Array.from(costs).sort();
+        const gap = second - first;
+        if (gap > strongest) {
+            strongest = gap;
+            winner = costs.indexOf(first);
+        } else if (gap === strongest && costs.indexOf(first) !== winner) winner = -1;
+    }
+    return tokens.length > 0 && (cost <= 32 * tokens.length || (strongest >= 96 && winner === target));
+}

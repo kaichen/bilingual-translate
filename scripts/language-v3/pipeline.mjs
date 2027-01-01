@@ -5,7 +5,7 @@ import { vocabulary } from '../language/v2/vocabulary.mjs';
 import { create as nonLatin } from './search/nonlatin-final.mjs';
 import { create as cyrillic } from './search/cyr-lexical.mjs';
 import { classifier, latin } from './latin.mjs';
-import { lexicon } from './lexicon.mjs';
+import { lexicon, supportsTarget } from './lexicon.mjs';
 import { classify } from './evidence.mjs';
 import { boundaries } from './boundaries.mjs';
 import { calibrator } from './calibrate.mjs';
@@ -84,6 +84,17 @@ export function compose(models, options) {
                     scores[0] += options.unseen;
                     const [a, b] = scores.slice().sort().reverse();
                     result = {...result, lang: latin[scores.indexOf(a)], margin: a - b};
+                }
+                if (options.terms && result.scores && result.length < 60 && result.margin < options.terms) {
+                    const target = latin.indexOf(input.to);
+                    if (result.lang !== input.to && target >= 0 &&
+                        Math.max(...result.scores) - result.scores[target] <= options.terms &&
+                        supportsTarget(part, models.lookup, target)) continue;
+                    // 软件快捷键缩写有本地化变体。自动模式下不按低置信度的词干直接跳过。
+                    if (result.lang === input.to && !input.sources?.length && / [(]?[A-Z]{2,3}[)]?$/u.test(part)) {
+                        ranges.push([start, end]);
+                        continue;
+                    }
                 }
                 if (send(result, input, options)) ranges.push([start, end]);
             }

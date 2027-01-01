@@ -98,3 +98,6 @@ section > .actions { justify-content: flex-start; margin: 15px 0; }
   .title .brand { font-size: 14px; }
   .heading > svg { display: none; }
 }
+.bt-native-ai .backend { margin-left: 10px; padding: 3px 8px; border-radius: 12px; font-size: 12px; background: var(--hover); color: var(--accent); }
+.acceleration { margin-top: 20px; }
+.acceleration + .columns { margin: 12px 0; }

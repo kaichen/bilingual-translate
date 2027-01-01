@@ -41,6 +41,37 @@ describe('Chrome 后台消息', () => {
         config.autoTranslateDomains = [];
     });
 
+    it('只在启用后探测 PaceAPI，浏览器缺包时网页只收到就绪结果', async () => {
+        await setup();
+        const original = config.tinyTranslatePaceApi;
+        config.service = 'tinytranslate';
+        config.sourceLanguages = ['en'];
+        config.to = 'zh-Hans';
+        const query: BackgroundMessage = { type: 'getLocalModelStatus', settings: { sources: ['en'], to: 'zh-Hans' } };
+        const doc = { ...sender(), url: 'https://docs.test/' };
+        const fetch = vi.fn().mockImplementation(() => Promise.resolve(Response.json({
+            ready: true, sources: ['en'], targets: ['zh'], models_dir: '/private/models',
+        })));
+        vi.stubGlobal('fetch', fetch);
+        vi.stubGlobal('chrome', { permissions: { contains: async () => true } });
+        vi.spyOn(tinyTranslateHost, 'getStatus').mockImplementation(async () => ({
+            availability: 'downloadable', message: '缺少模型',
+        }));
+        try {
+            await handler(query, doc);
+            expect(fetch).not.toHaveBeenCalled();
+            config.tinyTranslatePaceApi = { ...original, enabled: true, apiKey: 'secret' };
+            expect(await handler(query, doc)).toEqual({ availability: 'available', message: '本地翻译已就绪' });
+            expect(fetch.mock.calls[0][0]).toBe(original.url + '/v1/translate/status');
+            const options = { ...sender(), url: 'chrome-extension://test/options.html' };
+            expect(await handler(query, options)).toMatchObject({ paceReady: true, browserNeedsDownload: true });
+            expect(await handler({ ...query, settings: { sources: ['ja'], to: 'zh-Hans' } }, options))
+                .toMatchObject({ paceReady: false, availability: 'downloadable' });
+        } finally {
+            config.tinyTranslatePaceApi = original;
+        }
+    });
+
     it('按后台验证后的语言快照与文档归属执行原生请求', async () => {
         await setup();
         vi.spyOn(chromeAI, 'translate').mockResolvedValue('你好');
@@ -126,6 +157,7 @@ describe('Chrome 后台消息', () => {
         const statusSpy = vi.spyOn(tinyTranslateHost, 'getStatus').mockResolvedValue({
             availability: 'available',
             message: '本地模型已就绪',
+            backend: 'webgpu', backendLabel: 'WebGPU（实验）',
             cachedBytes: 52_000_000,
             cachedLanguages: ['en', 'zh'],
         });
@@ -155,7 +187,7 @@ describe('Chrome 后台消息', () => {
         expect(downloadingStatus).toMatchObject({ availability: 'downloading', progress: 42, detail: '10.0 MiB / 24.2 MiB' });
 
         const extStatus = await handler({ type: 'getLocalModelStatus', settings: { sources: ['ja'], to: 'zh-Hans' } }, optionsSender);
-        expect(extStatus).toMatchObject({ availability: 'available', cachedBytes: 52_000_000, cachedLanguages: ['en', 'zh'] });
+        expect(extStatus).toMatchObject({ backend: 'webgpu', backendLabel: 'WebGPU（实验）', availability: 'available', cachedBytes: 52_000_000, cachedLanguages: ['en', 'zh'] });
         expect(statusSpy).toHaveBeenLastCalledWith({ sources: ['ja'], to: 'zh-Hans' });
 
         expect(await handler({ type: 'initializeLocalModel', settings: { sources: ['en'], to: 'zh-Hans' } }, optionsSender))

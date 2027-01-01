@@ -9,6 +9,10 @@ export interface LocalModelSettings {
 }
 
 export interface LocalModelStatus {
+    backend?: 'paceapi' | 'webgpu' | 'wasm-mt' | 'wasm-pool' | 'wasm-single';
+    backendLabel?: string;
+    paceReady?: boolean;
+    browserNeedsDownload?: boolean;
     availability: AIAvailability;
     message: string;
     progress?: number;

@@ -1,3 +1,4 @@
+import { validPaceApi } from './loopback';
 import { defaultOption, options, services } from "./option";
 import { providerOf } from "@/entrypoints/providers/registry";
 
@@ -6,7 +7,9 @@ interface IMapping {
 }
 
 export class Config {
-    // 只在影响外发的字段变动时更新。消息传版本，不传凭据。
+    tinyTranslatePaceApi = { ...defaultOption.tinyTranslatePaceApi };
+    tinyTranslateWebGpu: boolean = defaultOption.tinyTranslateWebGpu;
+    // 只在影响翻译路由的字段变动时更新。消息传版本，不传凭据。
     routeId = 'initial';
     revision = 0;
     on: boolean; // 是否开启
@@ -79,6 +82,8 @@ export class Config {
             }
             this[key] = Object.fromEntries(Object.entries(map).filter(([service, value]) => providerOf(service) && typeof value === 'string'));
         }
+        if (!validPaceApi(this.tinyTranslatePaceApi)) this.tinyTranslatePaceApi = { ...defaultOption.tinyTranslatePaceApi };
+        this.tinyTranslateWebGpu = this.tinyTranslateWebGpu === true;
         if (!Number.isSafeInteger(this.revision) || this.revision < 0) this.revision = 0;
         if (typeof this.routeId !== 'string' || !this.routeId) this.routeId = 'initial';
         this.autoTranslateDomains = Array.isArray(this.autoTranslateDomains)
@@ -122,7 +127,7 @@ export function patchConfig(current: Config, patch: Partial<Config>): Config {
     const next = new Config(merged);
     next.revision = current.revision + 1;
     const routeFields: (keyof Config)[] = [
-        'service', 'token', 'model', 'customModel', 'to', 'sourceLanguages', 'proxy', 'custom', 'system_role', 'user_role',
+        'tinyTranslatePaceApi', 'tinyTranslateWebGpu', 'service', 'token', 'model', 'customModel', 'to', 'sourceLanguages', 'proxy', 'custom', 'system_role', 'user_role',
     ];
     if (routeFields.some(key => JSON.stringify(next[key]) !== JSON.stringify(current[key]))) {
         next.routeId = crypto.randomUUID();

@@ -1,3 +1,4 @@
+import { paceTranslate } from './paceapi';
 import { decodeBeam, workerCount } from './policy';
 import { requestOrder } from '../../translate/priority';
 import type { RequestPriority } from '../../utils/messages';
@@ -13,6 +14,7 @@ import {
     TINYTRANSLATE_BATCH_LIMITS,
     canJoinTinyTranslateBatch,
     prepareTinyTranslateBatch,
+    prepareTinyTranslateInput,
     restoreTinyTranslateBatch,
     translateWithMarkupProtection,
     type PreparedTinyTranslateBatch,
@@ -98,6 +100,7 @@ interface PendingRpc {
 }
 
 interface QueuedDirectJob {
+    acceleration: ProviderTask['acceleration'];
     origin: string;
     src: string;
     tgt: string;
@@ -114,6 +117,7 @@ interface QueuedDirectJob {
 }
 
 interface BatchItem {
+    acceleration: ProviderTask['acceleration'];
     origin: string;
     src: string;
     tgt: string;
@@ -206,6 +210,7 @@ export class TinyTranslateHost {
     private ensuring: Promise<OffscreenPortLike> | null = null;
     private idleTimer?: ReturnType<typeof setTimeout>;
     private seq = 0;
+    private backend?: LocalModelStatus['backend'];
 
     private directQueue: QueuedDirectJob[] = [];
     private batchGroups = new Map<string, BatchGroup>();
@@ -292,6 +297,7 @@ export class TinyTranslateHost {
                 const rpc = this.pending.get(event.id);
                 if (!rpc) return;
                 if (event.type === 'done') {
+                    this.backend = event.backend;
                     rpc.resolve(event.text);
                 } else if (event.type === 'cancelled') {
                     rpc.reject(new DOMException('翻译已取消', 'AbortError'));
@@ -593,6 +599,7 @@ export class TinyTranslateHost {
                     signal: job.signal,
                     timeout: job.timeout,
                     check: job.check,
+                    acceleration: job.acceleration,
                 }),
             );
             job.check();
@@ -622,6 +629,7 @@ export class TinyTranslateHost {
                     signal: item.signal,
                     timeout: item.timeout,
                     check: item.check,
+                    acceleration: item.acceleration,
                 }),
             );
             settleItemResolve(item, result);
@@ -846,6 +854,41 @@ export class TinyTranslateHost {
             return;
         }
 
+        const first = alive[0];
+        const api = first.acceleration?.pace;
+        if (api) {
+            // 原生端按段返回，继续复用浏览器端的行数、锚点和空白校验。
+            const controller = new AbortController();
+            const listeners = alive.map(item => {
+                const cancel = () => {
+                    settleItemReject(item, abortReasonOf(item.signal));
+                    if (alive.every(a => a.settled)) controller.abort();
+                };
+                item.signal.addEventListener('abort', cancel, { once: true });
+                return cancel;
+            });
+            const translated = await paceTranslate(api, first, activePlan.text.split('\n'), activePlan.isHtml, controller.signal);
+            alive.forEach((item, i) => item.signal.removeEventListener('abort', listeners[i]));
+            const restored = translated && restoreTinyTranslateBatch(translated.join('\n'), activePlan);
+            if (restored) {
+                this.backend = 'paceapi';
+                alive.forEach((item, i) => settleItemResolve(item, restored[i]));
+                return;
+            }
+            const remaining = this.filterAliveItems(alive);
+            if (!remaining.length) return;
+            try {
+                await this.ensurePackFiles(requiredPackFiles([first.src], first.tgt));
+            } catch (error) {
+                for (const item of remaining) settleItemReject(item, error);
+                return;
+            }
+            for (const item of remaining) item.acceleration = { pace: undefined, webGpu: !!first.acceleration?.webGpu };
+            if (first.acceleration?.webGpu) {
+                for (const item of remaining) await this.runSingleItem(item);
+                return;
+            }
+        }
         const res = await this.executeBatchRpc(alive, activePlan);
         if (res.status !== 'done') return;
 
@@ -870,10 +913,20 @@ export class TinyTranslateHost {
         }
     }
 
-    private async executeInfer(req: InferRequest): Promise<string> {
+    private async executeInfer(req: InferRequest & Pick<BatchItem, 'acceleration'>): Promise<string> {
         req.signal.throwIfAborted();
         req.check?.();
 
+        if (req.acceleration?.pace) {
+            const result = await paceTranslate(req.acceleration.pace, req, req.text, req.isHtml, req.signal);
+            req.signal.throwIfAborted();
+            req.check?.();
+            if (result) {
+                this.backend = 'paceapi';
+                return result[0];
+            }
+            await this.ensurePackFiles(requiredPackFiles([req.src], req.tgt));
+        }
         const port = await this.ensureOffscreen();
         req.signal.throwIfAborted();
         req.check?.();
@@ -945,6 +998,7 @@ export class TinyTranslateHost {
                 port.postMessage({
                     type: 'translate',
                     id,
+                    webGpu: req.acceleration?.webGpu,
                     src: req.src,
                     tgt: req.tgt,
                     text: req.text,
@@ -966,14 +1020,17 @@ export class TinyTranslateHost {
         if (resolved.skip) return task.origin;
 
         // 翻译期绝不静默下载模型；已校验文件命中内存缓存 0ms 跳过 IDB，缺包时零 Offscreen 冷启动直接报错。
-        const needed = requiredPackFiles([resolved.source], task.route.to);
-        await this.ensurePackFiles(needed);
+        if (!task.acceleration?.pace) await this.ensurePackFiles(requiredPackFiles([resolved.source], task.route.to));
 
         const limits = task.purpose === 'subtitle'
             ? TINYTRANSLATE_BATCH_LIMITS.subtitle
             : TINYTRANSLATE_BATCH_LIMITS.page;
         const beam = decodeBeam(task.origin, task.purpose, task.priority);
+        const acceleration = task.acceleration?.webGpu && (beam !== 1 || task.origin.length > 520 ||
+            prepareTinyTranslateInput(task.origin).mode === 'segmented')
+            ? { ...task.acceleration, webGpu: false } : task.acceleration;
         const bypassBatch =
+            (acceleration?.webGpu && !acceleration.pace) ||
             task.purpose === 'test' ||
             task.purpose === 'input' ||
             task.priority === 'interactive' ||
@@ -985,6 +1042,7 @@ export class TinyTranslateHost {
 
         if (bypassBatch) {
             return this.enqueueDirectJob({
+                acceleration,
                 origin: task.origin,
                 src: resolved.source,
                 tgt: resolved.target,
@@ -1006,6 +1064,7 @@ export class TinyTranslateHost {
             task.priority,
         ]);
         return this.enqueueBatchItem(groupKey, limits, {
+            acceleration,
             origin: task.origin,
             src: resolved.source,
             tgt: resolved.target,
@@ -1041,7 +1100,14 @@ export class TinyTranslateHost {
         if (this.activeDownload?.key === this.settingsKey(settings)) {
             return { ...this.activeDownload.status };
         }
-        return this.store.getStatus(settings);
+        const status = await this.store.getStatus(settings);
+        const backend = this.backend;
+        if (!backend) return status;
+        const labels = {
+            paceapi: '本机 SiliconPace', webgpu: 'WebGPU（实验）',
+            'wasm-mt': 'WASM 多线程', 'wasm-pool': 'WASM 并行池', 'wasm-single': 'WASM 单线程',
+        };
+        return { ...status, backend, backendLabel: labels[backend] };
     }
 
     // 仅由设置页显式触发模型下载与校验写入 IDB。
@@ -1120,6 +1186,7 @@ export class TinyTranslateHost {
     }
 
     async clearCache(): Promise<void> {
+        this.backend = undefined;
         this.invalidateVerifiedFiles();
         if (this.activeDownload && this.port) {
             try {

@@ -9,6 +9,8 @@ export const TINYTRANSLATE_CACHE_VERSION = 'ttpack03-v1';
 export interface CacheKeyParams {
     service: string;
     beam?: number;
+    tinyTranslateWebGpu?: boolean;
+    tinyTranslatePaceApi?: { enabled: boolean; url: string };
     model: Record<string, string>;
     customModel: Record<string, string>;
     to: string;
@@ -46,6 +48,8 @@ export function buildKey(message: string, c: CacheKeyParams): string {
     const endpoint = servicesType.useCustomUrl.has(service) ? c.custom : c.proxy?.[service] || urls[service];
     const settings = servicesType.isAI(service) ? [
         model, endpoint, c.system_role?.[service] || defaultOption.system_role, c.user_role?.[service] || defaultOption.user_role,
+    ] : servicesType.isLocalModel(service) ? [
+        c.tinyTranslateWebGpu === true, c.tinyTranslatePaceApi?.enabled ? c.tinyTranslatePaceApi.url : '',
     ] : [];
     return [CACHE_PREFIX, 'v4', service, version, hashText(JSON.stringify([sources, c.to, settings, message]))].join('_');
 }

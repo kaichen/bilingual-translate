@@ -1,5 +1,5 @@
-import type { AIAvailability } from '../chrome-ai-types';
-import type { RequestPriority } from '../../utils/messages';
+import type { LocalModelStatus, RequestPriority } from '../../utils/messages';
+export type { LocalModelSettings, LocalModelStatus } from '../../utils/messages';
 
 export const TINYTRANSLATE_CACHE_VERSION = 'ttpack03-v1';
 export const TINYTRANSLATE_MODELS_BASE_URL = 'https://dkaraush.github.io/tinytranslate/models/';
@@ -10,20 +10,6 @@ export const TINYTRANSLATE_IDB_NAME = 'bilingual-translate-models';
 export const TINYTRANSLATE_IDB_VERSION = 1;
 export const TINYTRANSLATE_IDB_STORE = 'packs';
 export const TINYTRANSLATE_PACK_MAGIC = 'TTPACK03';
-
-export interface LocalModelSettings {
-    sources: string[];
-    to: string;
-}
-
-export interface LocalModelStatus {
-    availability: AIAvailability;
-    message: string;
-    progress?: number;
-    detail?: string;
-    cachedBytes?: number;
-    cachedLanguages?: string[];
-}
 
 export type PackKind = 'core' | 'lang' | 'in' | 'out';
 
@@ -69,6 +55,7 @@ export interface InferRequest {
 export type OffscreenCommand =
     | {
         type: 'translate';
+        webGpu?: boolean;
         id: string;
         src: string;
         tgt: string;
@@ -84,7 +71,7 @@ export type OffscreenCommand =
     | { type: 'release' };
 
 export type OffscreenEvent =
-    | { type: 'done'; id: string; text: string; ms: number; steps: number }
+    | { type: 'done'; backend?: LocalModelStatus['backend']; id: string; text: string; ms: number; steps: number }
     | { type: 'cancelled'; id: string }
     | { type: 'error'; id: string; error: string }
     | {
@@ -125,6 +112,6 @@ export type WorkerEvent =
     | { type: 'ready'; variant: string }
     | { type: 'coreLoaded'; ms: number }
     | { type: 'packLoaded'; kind: Exclude<PackKind, 'core'>; lang: string }
-    | { type: 'done'; id: string; text: string; ms: number; steps: number }
+    | { type: 'done'; backend?: LocalModelStatus['backend']; id: string; text: string; ms: number; steps: number }
     | { type: 'cancelled'; id: string }
     | { type: 'error'; id?: string; error: string };

@@ -92,6 +92,13 @@ Gemma 4 模型由 Chrome 的实验配置和组件分发管理，扩展不传模�
 
 `providers/translate/tinytranslate.ts` 与 `providers/tinytranslate/*` 提供基于开源 Rust WASM（`public/wasm/tinytranslate*.wasm`）的本机离线神经机器翻译，通过 `localModel` 能力词表接入注册表、设置页和后台路由。
 
+推理按以下顺序选择。两个加速开关默认关闭，切换时更新 `routeId`。设置页徽标显示最近成功执行的推理后端，命中译文缓存不会更新徽标。
+
+1. 后台 `paceapi.ts` 仅在开启、HTTP 回环地址有效且有对应主机权限时，携带 Bearer 密钥请求 `/v1/translate`。单段传 `text`，微批传同序 `texts`。拒绝重定向，2 秒超时。鉴权、缺包、响应格式或连接错误转本地，用户取消不重试。状态查询用 `/v1/translate/status` 检查语对。浏览器未下载权重时也能使用就绪的 PaceAPI。URL 解析认可 `[::1]`，当前可选权限只声明 127.0.0.1 和 localhost。
+2. `offscreen/router.ts` 为实验性 WebGPU 串行复用一个工作区，仅处理 beam=1 的单段。超长、嵌套标记、不支持的字符、初始化失败或设备丢失回退 WASM。
+3. 默认使用 1–3 个独立 Worker 和自编译的 Apache-2.0 relaxed WASM。
+4. relaxed 不兼容时退回单槽 simd，再退回 scalar。
+
 MV3 Offscreen Document 通过 `offscreen/pool.ts` 按需启动 1–3 个 Worker。后台 `tinyTranslateHost` 用 Port 按请求 ID 调度和取消，空闲 60 秒释放。每个 Worker 独立选择 `relaxed → simd → scalar`，复用 core 与最多 3 个 LRU 语对。选用本地服务或完成下载后，仅在所需模型齐备且空闲时预热主槽。解码每 12ms 让出事件循环，从第 48 步起每 16 步检查停滞或异常重复，熔断时释放流并报错。
 
 默认使用独立 Worker 池。可用 `VITE_TINYTRANSLATE_BACKEND=single pnpm build` 对照单槽，或用 `VITE_TINYTRANSLATE_BACKEND=mt pnpm build` 开启 COOP/COEP 和共享内存并行计算。隔离不可用、MT 启动或计算失败时回退独立 Worker 池，副槽启动失败后回退主槽。
@@ -100,4 +107,4 @@ MV3 Offscreen Document 通过 `offscreen/pool.ts` 按需启动 1–3 个 Worker�
 
 `registry.ts` 为 `tinytranslate` 声明 `batchSize: 4`，`translateApi.ts` 据此放行前端队列并发至 `4 × 槽数` 以消除 IPC 空窗并向后台供料。后台 `tinyTranslateHost` 按 `[batchKey, src, tgt, ctrlMask, beam, priority]` 严格隔离文档、语对与优先级做机会式短段微批（Worker 忙时队列自然攒批、空闲首批开 15ms 聚合窗）：网页参数为 `batchSize=4 / maxChars=160 / maxItemChars=80`，字幕为 `2 / 160 / 80`。普通短段与字幕用 `beam=1`，交互、当前焦点、输入、测试及超过 80 字符的正文用 `beam=2`。测试、输入框、交互/当前字幕以及超长或含换行的段落零延迟直通单译。批内采用 `nl_html` 协议（纯文本以 `\n` 拼接走 `is_html=false`；含扁平 `⟦n⟧` 的混合批重写为段级 `<a href="m{segIdx}_{id}">` 后以 `\n` 拼接走 `is_html=true`），拆回严校验行数、非空与标签栈；校验失败时批长 `≥4` 先二分重试，否则逐段降级单译。待发或推理中单条取消仅拒绝自身不伤同批兄弟段，仅当整批全部取消时才向 Offscreen 发送 `cancel`。
 
-由于引擎不内置源语检测，后台 `lang.ts` 复用 `detectTextLanguage` 并在短文本无确定结果时用文字种类兜底，覆盖 82 语白名单与繁简地区 `ctrlMask`；`markup.ts` 将扁平 `⟦n⟧…⟦/n⟧` 桥接为引擎原生 `is_html` 锚点槽位并在嵌套、超 16 槽或含 `<`/`>` 时自动降级按段纯文本翻译，确保零 HTML 泄漏。缓存键通过 `TINYTRANSLATE_CACHE_VERSION`（`ttpack03-v1`）与模型格式绑定，另按 beam 隔离。
+由于引擎不内置源语检测，后台 `lang.ts` 复用 `detectTextLanguage` 并在短文本无确定结果时用文字种类兜底，覆盖 82 语白名单与繁简地区 `ctrlMask`；`markup.ts` 将扁平 `⟦n⟧…⟦/n⟧` 桥接为引擎原生 `is_html` 锚点槽位并在嵌套、超 16 槽或含 `<`/`>` 时自动降级按段纯文本翻译，确保零 HTML 泄漏。缓存键通过 `TINYTRANSLATE_CACHE_VERSION`（`ttpack03-v1`）与模型格式绑定，另按 beam、加速开关与启用的回环端点隔离。

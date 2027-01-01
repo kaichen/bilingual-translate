@@ -54,12 +54,13 @@ class Slot {
         }
     }
 
-    async prepare(create: () => Worker, threads: number) {
+    async prepare(create: () => Worker, threads: number, single: () => void) {
         if (!this.worker) {
             this.worker = create();
             const timer = setTimeout(() => this.reset(), 15000);
             try {
-                await this.send({ type: 'init', threads });
+                const ready = await this.send({ type: 'init', threads });
+                if (ready.type === 'ready' && (ready.variant === 'simd' || ready.variant === 'scalar')) single();
             } finally {
                 clearTimeout(timer);
             }
@@ -143,9 +144,16 @@ export class WorkerPool {
         const { job } = request;
         let prepared = false;
         try {
-            await slot.prepare(this.create, this.threads);
+            await slot.prepare(this.create, this.threads, () => { this.limit = 1; });
+            if (this.slots.indexOf(slot) >= this.limit && !request.cancelled) {
+                this.queue.unshift(request);
+                return;
+            }
             prepared = true;
             const reply = await slot.infer(job);
+            if (reply?.type === 'done') {
+                reply.backend = this.threads > 1 ? 'wasm-mt' : this.limit > 1 ? 'wasm-pool' : 'wasm-single';
+            }
             request.resolve(request.cancelled && job.type === 'translate' ? { type: 'cancelled', id: job.id } : reply);
         } catch (error) {
             slot.reset();

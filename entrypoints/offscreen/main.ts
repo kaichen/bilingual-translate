@@ -8,6 +8,7 @@ import {
     type PackRequirement,
 } from '../providers/tinytranslate/types';
 import { workerCount } from '../providers/tinytranslate/policy';
+import { InferenceRouter } from './router';
 import { WorkerPool } from './pool';
 
 const mode = import.meta.env.VITE_TINYTRANSLATE_BACKEND;
@@ -80,11 +81,12 @@ async function handleDownload(
 
 function handlePort(port: chrome.runtime.Port): void {
     const pool = new WorkerPool(() => new TinyTranslateWorker(), size, threads);
+    const router = new InferenceRouter(pool);
     port.onMessage.addListener((cmd: OffscreenCommand) => {
         if (!cmd || typeof cmd !== 'object') return;
         switch (cmd.type) {
             case 'translate':
-                void pool.run(cmd).then(event => {
+                void router.run(cmd).then(event => {
                     if (event) safePost(port, event);
                 }, error => safePost(port, { type: 'error', id: cmd.id, error: String(error) }));
                 break;
@@ -92,7 +94,7 @@ function handlePort(port: chrome.runtime.Port): void {
                 void pool.run(cmd).catch(() => {});
                 break;
             case 'cancel':
-                pool.cancel(cmd.id);
+                router.cancel(cmd.id);
                 break;
             case 'download':
                 void handleDownload(port, cmd.id, cmd.packs);
@@ -104,7 +106,7 @@ function handlePort(port: chrome.runtime.Port): void {
                 break;
             case 'release':
                 activeDownload?.controller.abort(new Error('本地引擎已释放'));
-                pool.dispose();
+                router.dispose();
                 safePost(port, { type: 'released' });
                 if (typeof window !== 'undefined' && typeof window.close === 'function') {
                     window.close();
@@ -114,7 +116,7 @@ function handlePort(port: chrome.runtime.Port): void {
     });
 
     port.onDisconnect.addListener(() => {
-        pool.dispose();
+        router.dispose();
         if (activeDownload) {
             activeDownload.controller.abort(new Error('后台连接已断开'));
             activeDownload = null;

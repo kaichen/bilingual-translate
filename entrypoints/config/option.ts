@@ -119,6 +119,8 @@ export const options = {
 };
 
 export const defaultOption = {
+    tinyTranslatePaceApi: { enabled: false, url: 'http://127.0.0.1:8765', apiKey: '' },
+    tinyTranslateWebGpu: false,
     on: true,
     to: "zh-Hans",
     style: 0,

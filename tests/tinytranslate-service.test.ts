@@ -941,3 +941,72 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
         expect(typeof translateWithTinyTranslate).toBe('function');
     });
 });
+
+describe('PaceAPI 优先路由', () => {
+    const api = { enabled: true, url: 'http://127.0.0.1:8765', apiKey: 'test-key' };
+    const task = (text: string, purpose: 'page' | 'test' = 'page', signal?: AbortSignal) =>
+        providerTask(new Config({ tinyTranslatePaceApi: api, sourceLanguages: ['en'] }),
+            'tinytranslate', text, 'doc', purpose, signal);
+
+    function setup(allowed = true) {
+        const mock = createMockBridge();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+        vi.stubGlobal('chrome', { permissions: { contains: vi.fn().mockResolvedValue(allowed) } });
+        const fetch = vi.fn();
+        vi.stubGlobal('fetch', fetch);
+        return { mock, host, store, fetch };
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('未下载浏览器模型也能单译和按原顺序批译，不向 Offscreen 传凭据', async () => {
+        const { host, mock, fetch } = setup();
+        fetch.mockResolvedValueOnce(Response.json({ translation: '你好' }))
+            .mockResolvedValueOnce(Response.json({ translations: ['打开', '关闭'] }));
+        expect(await host.translate(task('Hello', 'test'))).toBe('你好');
+        expect(await Promise.all(['Open', 'Close'].map(text => host.translate(task(text))))).toEqual(['打开', '关闭']);
+        expect(fetch.mock.calls[0][0]).toBe(api.url + '/v1/translate');
+        expect(fetch.mock.calls[0][1]).toMatchObject({
+            redirect: 'error', credentials: 'omit', headers: { Authorization: 'Bearer test-key' },
+        });
+        expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ text: 'Hello', src: 'en', tgt: 'zh', beam: 2 });
+        expect(JSON.parse(fetch.mock.calls[1][1].body).texts).toEqual(['Open', 'Close']);
+        expect(mock.stats().createCalls).toBe(0);
+        expect(await host.getStatus({ sources: ['en'], to: 'zh-Hans' })).toMatchObject({
+            backend: 'paceapi', backendLabel: '本机 SiliconPace',
+        });
+    });
+
+    it.each(['拒绝授权', '离线', '超时', '401', '503', '错位批次'])('%s 回退原浏览器路径', async reason => {
+        const { host, mock, store, fetch } = setup(reason !== '拒绝授权');
+        await seedPair(store);
+        if (reason === '离线') fetch.mockRejectedValue(new TypeError());
+        else if (reason === '超时') fetch.mockImplementation((_url, { signal }) =>
+            new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))));
+        else if (reason === '错位批次') fetch.mockResolvedValue(Response.json({ translations: ['错'] }));
+        else fetch.mockResolvedValue(new Response(null, { status: Number(reason) || 403 }));
+        const batch = reason === '错位批次';
+        const result = batch ? Promise.all(['Open', 'Close'].map(text => host.translate(task(text))))
+            : host.translate({ ...task('Hello', 'test'), timeout: reason === '超时' ? 20 : undefined });
+        await vi.waitFor(() => expect(mock.sent[0]?.type).toBe('translate'));
+        expect(fetch).toHaveBeenCalledTimes(reason === '拒绝授权' ? 0 : 1);
+        expect(JSON.stringify(mock.sent)).not.toMatch(/test-key|127\.0\.0\.1/);
+        const cmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        mock.emit({ type: 'done', id: cmd.id, backend: 'wasm-pool', text: batch ? '打开\n关闭' : '你好', ms: 1, steps: 1 });
+        expect(await result).toEqual(batch ? ['打开', '关闭'] : '你好');
+        expect((await host.getStatus({ sources: ['en'], to: 'zh-Hans' })).backend).toBe('wasm-pool');
+        await host.closeOffscreen();
+    });
+
+    it('取消中止 HTTP，不重跑浏览器推理', async () => {
+        const { host, mock, fetch } = setup();
+        const controller = new AbortController();
+        fetch.mockImplementation((_url, { signal }) => new Promise((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason));
+            controller.abort();
+        }));
+        await expect(host.translate(task('Hello', 'test', controller.signal))).rejects.toMatchObject({ name: 'AbortError' });
+        expect(mock.sent).toHaveLength(0);
+    });
+});

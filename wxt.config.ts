@@ -44,6 +44,7 @@ export default defineConfig({
             },
         },
         permissions: ['storage', 'contextMenus', 'offscreen'],
+        optional_host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'],
         host_permissions: ['https://dkaraush.github.io/tinytranslate/models/*'],
         content_security_policy: {
             extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",

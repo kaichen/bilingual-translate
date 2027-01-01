@@ -110,12 +110,14 @@ describe("Config — 载入保留服务的配置", () => {
 
     it('内容脚本的配置不含任何模型凭据、端点、提示词或站点列表', async () => {
         const { pagePreferences } = await import('../entrypoints/config/config');
-        const c = new Config({ ...stored, service: services.deepseek, user_role: { deepseek: 'saved-user {{origin}}' }, autoTranslateDomains: ['private.test'] });
+        const c = new Config({ ...stored, tinyTranslatePaceApi: {
+            enabled: true, url: 'http://localhost:8765', apiKey: 'pace-secret',
+        }, service: services.deepseek, user_role: { deepseek: 'saved-user {{origin}}' }, autoTranslateDomains: ['private.test'] });
         const view = pagePreferences(c, true, true);
         expect(view.validation.valid).toBe(true);
         expect(view.autoTranslate).toBe(true);
-        expect(JSON.stringify(view)).not.toMatch(/private\.test|saved-token|saved-user|saved-system|proxy\.example|translator\.example/);
-        for (const name of ['model', 'token', 'custom', 'proxy', 'user_role', 'system_role', 'autoTranslateDomains']) {
+        expect(JSON.stringify(view)).not.toMatch(/pace-secret|localhost|private\.test|saved-token|saved-user|saved-system|proxy\.example|translator\.example/);
+        for (const name of ['tinyTranslatePaceApi', 'tinyTranslateWebGpu', 'model', 'token', 'custom', 'proxy', 'user_role', 'system_role', 'autoTranslateDomains']) {
             expect(view).not.toHaveProperty(name);
         }
     });
@@ -162,4 +164,25 @@ describe("Config — 载入保留服务的配置", () => {
         expect(c.to).toBe(defaultOption.to);
         expect(c.service).toBe(defaultOption.service);
     });
+});
+
+it('回环白名单拒绝 URL 规范化绕过和配置导入，后端变化使旧请求失效', async () => {
+    const { paceEndpoint } = await import('../entrypoints/config/loopback');
+    const { exportPreferences, importPreferences } = await import('../entrypoints/config/transfer');
+    const c = new Config();
+    expect(c.tinyTranslatePaceApi.enabled || c.tinyTranslateWebGpu).toBe(false);
+    for (const url of ['http://localhost/', 'http://127.0.0.1:8765', 'http://[::1]:1234']) {
+        expect(paceEndpoint(url)?.origin).toBe(new URL(url).origin);
+    }
+    for (const url of ['https://localhost', 'http://localhost.test', 'http://localhost@evil.test',
+        'http://user@localhost', 'http://@localhost', 'http://127.1', 'http://2130706433',
+        'http://localhost:65536', 'http://localhost/../', 'http://localhost/%2e%2e/',
+        'http://localhost?x', 'http://localhost#x', 'http://[::2]', 'http://10.0.0.1']) {
+        expect(paceEndpoint(url)).toBeUndefined();
+        expect(new Config({ tinyTranslatePaceApi: { enabled: true, url, apiKey: 'secret' } }).tinyTranslatePaceApi.enabled).toBe(false);
+    }
+    const next = patchConfig(c, { tinyTranslatePaceApi: { ...c.tinyTranslatePaceApi, enabled: true, apiKey: 'secret' } });
+    expect(next.routeId).not.toBe(c.routeId);
+    expect(exportPreferences(next)).not.toMatch(/secret|127\.0\.0\.1/);
+    expect(importPreferences(JSON.stringify(next), c)).not.toHaveProperty('tinyTranslatePaceApi');
 });

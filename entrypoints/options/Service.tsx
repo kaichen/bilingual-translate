@@ -118,7 +118,7 @@ export default function Service(prefs: Preferences) {
     </section>}
     {localModel && <section>
       <h2>本地模型</h2>
-      <TinyTranslateSettings key={JSON.stringify(localModelSettings(config))} settings={localModelSettings(config)} onReadyChange={setModelReady} />
+      <TinyTranslateSettings config={saved} save={save} key={JSON.stringify(localModelSettings(config))} settings={localModelSettings(config)} onReadyChange={setModelReady} />
     </section>}
     {ai && <section key={service}>
       <h2>连接设置</h2>

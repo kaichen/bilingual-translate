@@ -1,3 +1,4 @@
+import { validPaceApi } from './loopback';
 import { Config, patchConfig } from './model';
 import { providerOf, servicesType } from '../providers/registry';
 import { options } from './option';
@@ -52,7 +53,9 @@ function validatePatch(patch: Partial<Config>) {
         const field = key as keyof Config;
         if (!Object.hasOwn(config, field) || ['routeId', 'revision', 'count'].includes(field)
             || value == null || typeof value !== typeof config[field]) throw new Error('无效的设置字段');
-        if (Array.isArray(config[field])) {
+        if (field === 'tinyTranslatePaceApi') {
+            if (!validPaceApi(value)) throw new Error('请使用有效的 HTTP 回环地址');
+        } else if (Array.isArray(config[field])) {
             if (!Array.isArray(value) || value.some(v => typeof v !== 'string')) throw new Error('无效的选项列表');
         } else if (typeof value === 'object') {
             if (Array.isArray(value) || Object.entries(value).some(([k, v]) => !providerOf(k) || typeof v !== 'string')) {

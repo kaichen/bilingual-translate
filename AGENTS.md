@@ -38,7 +38,7 @@ entrypoints/
     youtube-subtitle.ts # YouTube 字幕翻译：json3 解析/去重 → translateText → 双语浮层 → 跟随原生 CC
     site-rules/        # 站点规则注册表：siteRules 单一真相源（index.ts 引擎 + 每站一文件）
   config/              # 配置域：config(响应式单例) · model(Config 类) · option(services/下拉) · config-check/check(校验)
-  offscreen/           # MV3 Offscreen Document + Dedicated Worker：承载 TinyTranslate 单线程 WASM 推理与模型下载
+  offscreen/           # MV3 Offscreen Document + Dedicated Worker：承载 TinyTranslate WebGPU、WASM Worker 池与模型下载
   translate/           # 翻译管线：translateApi(入口) · translateQueue(并发队列) · cache · cache-key
   providers/           # 翻译服务：registry(元数据) · service(分发) · translate/(机翻) · tinytranslate/(本地 WASM 模型与宿主管线) · llm/(大模型，含 template)
   ui/                  # 页面注入 UI：tip(toast) · icon(spinner/失败提示)
@@ -87,6 +87,12 @@ styles/ + entrypoints/style.css   # 主题变量与译文样式
 1. 加一个 `site-rules/xxx.ts` 导出 `xxxRule`、在 `index.ts` 的 `siteRules` 注册一条 `SiteRule`：`pattern`（域名，逗号分隔可多个、支持路径前缀）、`selector`（要翻译的元素；多个用数组，**首项=全局扫描选择器，整组=hover 上卷链**）、`ignoreSelector`（跳过）、`autoScan: false`（只按 selector 扫描，不做通用 TreeWalker）、`rootsSelector`（限定扫描根）。
 2. CSS 选择器表达不了的跳过启发式 → `skipNode?(node)=>boolean`（仅 hover/单节点路径生效）；需要保留原 DOM 结构的译文回填 → `replace?(node,text)`。
 3. `pnpm test`（`site-rules.test.ts` 黄金快照锁站点的选择/跳过决策）+ `pnpm compile`。
+
+## TinyTranslate 本机路由
+
+- 后台 `providers/tinytranslate/host.ts` 先尝试用户授权的 PaceAPI。只向 Offscreen 发送翻译参数和 WebGPU 开关。保持 `pagePreferences`、偏好迁移和网页状态响应的白名单。
+- `offscreen/router.ts` 只为显式开启的单段 greedy 请求使用 WebGPU。默认路径为最多 3 槽 relaxed WASM，兼容路径为单槽 simd → scalar。修改路由后检查真实命中后端、取消和缺包降级。
+- 构建后运行 `REQUIRE_TINYTRANSLATE_MODELS=1 pnpm test:browser` 和 `TINYTRANSLATE_SKIP_MODELS=1 pnpm test:browser`。本地权重路径可由 `TINYTRANSLATE_MODELS_DIR` 指定，禁止提交权重。
 
 ## 注意事项
 

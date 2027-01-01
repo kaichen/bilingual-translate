@@ -1,5 +1,6 @@
 import { decodeBeam } from './providers/tinytranslate/policy';
 import {_service} from "@/entrypoints/providers/service";
+import { paceReady } from './providers/tinytranslate/paceapi';
 import { config, configReady, configAvailable, savePreferences } from './config/store';
 import { pagePreferences } from './config/config';
 import { cache } from './translate/cache';
@@ -223,10 +224,19 @@ export default defineBackground({
                         await chromeAI.initialize(message.settings);
                         return { success: true };
                     case 'getLocalModelStatus': {
-                        if (isExtensionPage(sender)) {
-                            return await tinyTranslateHost.getStatus(message.settings);
+                        const trusted = isExtensionPage(sender);
+                        const settings = trusted ? message.settings : localModelSettings(config);
+                        const status = await tinyTranslateHost.getStatus(settings);
+                        if (configAvailable && config.tinyTranslatePaceApi.enabled &&
+                            (trusted || (servicesType.isLocalModel(config.service) && status.availability === 'downloadable'))) {
+                            status.paceReady = await paceReady(config.tinyTranslatePaceApi, settings);
+                            if (status.paceReady && status.availability === 'downloadable') {
+                                status.browserNeedsDownload = true;
+                                status.availability = 'available';
+                                status.message = '本地翻译已就绪';
+                            }
                         }
-                        const status = await tinyTranslateHost.getStatus(localModelSettings(config));
+                        if (trusted) return status;
                         return { availability: status.availability, message: status.message };
                     }
                     case 'initializeLocalModel': {

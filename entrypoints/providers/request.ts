@@ -18,6 +18,10 @@ export function providerTask(config: Config, service: string, origin: string, ow
     });
     const batchKey = JSON.stringify([owner, purpose, service, routeId, to]);
     return {
+        acceleration: servicesType.isLocalModel(service) ? {
+            pace: config.tinyTranslatePaceApi.enabled ? { ...config.tinyTranslatePaceApi } : undefined,
+            webGpu: config.tinyTranslateWebGpu,
+        } : undefined,
         origin, route, batchKey, purpose, signal, timeout, priority,
         limit: () => Math.max(1, Math.min(100, Math.floor(config.maxConcurrentTranslations) || 6)),
         check() {

@@ -277,6 +277,26 @@ try {
         chrome.runtime.sendMessage({ type: 'getLocalModelStatus', settings: { sources: ['en'], to: 'zh-Hans' } }));
     assert.equal((await localStatus()).availability, 'downloadable');
 
+    const manifest = await settings.evaluate(() => chrome.runtime.getManifest());
+    assert.deepEqual(manifest.optional_host_permissions.sort(), ['http://127.0.0.1/*', 'http://localhost/*']);
+    assert.deepEqual(manifest.host_permissions, ['https://dkaraush.github.io/tinytranslate/models/*']);
+    const paceSwitch = settings.getByRole('switch', { name: '本机 SiliconPace 加速' });
+    const gpuSwitch = settings.getByRole('switch', { name: '实验性 WebGPU 加速' });
+    assert.equal(await paceSwitch.getAttribute('aria-checked'), 'false');
+    assert.equal(await gpuSwitch.getAttribute('aria-checked'), 'false');
+    await settings.evaluate(() => {
+        chrome.permissions.request = async ({ origins }) => {
+            window.requestedOrigins = origins;
+            return false;
+        };
+    });
+    await settings.getByLabel('API Key').fill('test-only');
+    await paceSwitch.click();
+    await settings.getByText(/未获得本机访问权限/).waitFor();
+    assert.deepEqual(await settings.evaluate(() => window.requestedOrigins), ['http://127.0.0.1/*']);
+    assert.equal(await paceSwitch.getAttribute('aria-checked'), 'false');
+    console.log('✓ 本机加速默认关闭，仅申请选中主机，拒绝授权后保持关闭');
+
     if (!runFullTinyTranslateWasm) {
         assert.deepEqual(errors, []);
         console.log('✓ TinyTranslate 设置页未就绪状态与测试按钮禁用校验');
@@ -586,6 +606,33 @@ try {
         assert.match(cancelPair.keptRes.result ?? '', /[\u4e00-\u9fff]/, `同页兄弟请求应返回真实中文：${JSON.stringify(cancelPair.keptRes)}`);
         await docB.close();
         console.log(`✓ TinyTranslate 跨文档 batchKey 隔离（${isoCalls.length} 次 WASM 推理零混批）与单页关闭/取消隔离`);
+
+        // 模拟已授权但离线的回环端点。带 emoji 的单段由 WebGPU 拒绝，最终使用真实 WASM。
+        await worker.evaluate(() => {
+            self.paceAttempts = 0;
+            chrome.permissions.contains = async ({ origins }) => origins[0] === 'http://127.0.0.1/*';
+            const original = self.fetch;
+            self.fetch = async (url, options) => {
+                if (url === 'http://127.0.0.1:8765/v1/translate') {
+                    self.paceAttempts++;
+                    throw new TypeError('offline');
+                }
+                return original(url, options);
+            };
+        });
+        const accelerated = await save({
+            tinyTranslatePaceApi: { enabled: true, url: 'http://127.0.0.1:8765', apiKey: 'test-only' },
+            tinyTranslateWebGpu: true,
+        });
+        const fallback = await settings.evaluate(routeId => chrome.runtime.sendMessage({
+            type: 'translate', service: 'tinytranslate', purpose: 'page', requestId: crypto.randomUUID(),
+            origin: 'The weather is nice today. 🌞', routeId, useCache: false,
+        }), accelerated.routeId);
+        assert.equal(await worker.evaluate(() => self.paceAttempts), 1);
+        assert.match(fallback.result ?? '', /[一-鿿]/);
+        assert.match((await localStatus()).backend, /^wasm-/);
+        await save({ tinyTranslatePaceApi: ttConfig.tinyTranslatePaceApi, tinyTranslateWebGpu: false });
+        console.log('✓ PaceAPI 离线且实验性 WebGPU 不支持时回退真实 WASM');
 
         settings.once('dialog', dialog => dialog.accept());
         await clearBtn.click();

@@ -1,3 +1,5 @@
+import { InferenceRouter } from '../entrypoints/offscreen/router';
+import { TinyTranslateWebGpuRunner } from '../entrypoints/offscreen/webgpu';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WorkerPool } from '../entrypoints/offscreen/pool';
 import { packStore } from '../entrypoints/providers/tinytranslate/store';
@@ -7,7 +9,7 @@ const job = (id: string) => ({
     type: 'translate' as const, id, src: 'en', tgt: 'zh', text: id, beam: 1, isHtml: false, ctrlMask: 0,
 });
 
-function setup(size: number, threads = 1, failSecond = false) {
+function setup(size: number, threads = 1, failSecond = false, variant = 'relaxed') {
     vi.spyOn(packStore, 'getPack').mockImplementation(async file => ({
         file, bytes: new ArrayBuffer(8), rawBytes: 8, updatedAt: 0,
     }));
@@ -24,7 +26,7 @@ function setup(size: number, threads = 1, failSecond = false) {
             if (cmd.type === 'init') {
                 if (cmd.threads! > 1 || (failSecond && workers.length === 2)) {
                     this.reply({ type: 'error', error: '启动失败' });
-                } else this.reply({ type: 'ready', variant: 'simd' });
+                } else this.reply({ type: 'ready', variant });
             }
             if (cmd.type === 'loadCore') this.reply({ type: 'coreLoaded', ms: 1 });
             if (cmd.type === 'loadPack') this.reply({ type: 'packLoaded', kind: cmd.kind, lang: cmd.lang });
@@ -78,6 +80,21 @@ describe('Offscreen Worker Pool', () => {
         pool.dispose();
     });
 
+    it.each(['simd', 'scalar'])('%s 兼容路径按单槽推理', async variant => {
+        const { pool, workers } = setup(3, 1, false, variant);
+        await pool.run({ type: 'warmup' });
+        const a = pool.run(job('a'));
+        const b = pool.run(job('b'));
+        await vi.waitFor(() => expect(workers[0].commands.at(-1)).toEqual(job('a')));
+        workers[0].done('a');
+        await expect(a).resolves.toMatchObject({ backend: 'wasm-single' });
+        await vi.waitFor(() => expect(workers[0].commands.at(-1)).toEqual(job('b')));
+        workers[0].done('b');
+        await b;
+        expect(workers).toHaveLength(1);
+        pool.dispose();
+    });
+
     it('取消无响应只销毁卡住的槽', async () => {
         vi.useFakeTimers();
         const { pool, workers } = setup(2);
@@ -93,5 +110,39 @@ describe('Offscreen Worker Pool', () => {
         workers[1].done('b');
         await expect(b).resolves.toMatchObject({ text: 'b' });
         pool.dispose();
+    });
+});
+
+describe('WebGPU 路由', () => {
+    const input = { ...job('hello'), webGpu: true };
+    const gpu = TinyTranslateWebGpuRunner.prototype;
+    function setupRouter() {
+        const { pool } = setup(3);
+        const wasm = vi.spyOn(pool, 'run').mockResolvedValue({ type: 'done', id: input.id, text: '回退', ms: 1, steps: 1 });
+        const available = vi.spyOn(TinyTranslateWebGpuRunner, 'isAvailable').mockResolvedValue(true);
+        vi.spyOn(gpu, 'init').mockResolvedValue();
+        vi.spyOn(gpu, 'loadCore').mockReturnValue(1);
+        vi.spyOn(gpu, 'loadPack').mockImplementation(() => {});
+        const translate = vi.spyOn(gpu, 'translate').mockResolvedValue({ text: '你好', cancelled: false, ms: 1, steps: 1 });
+        return { router: new InferenceRouter(pool), available, translate, wasm };
+    }
+
+    it('单段 greedy 命中，关闭、长句、多行和 beam=2 不初始化 GPU', async () => {
+        const { router, available, wasm } = setupRouter();
+        for (const patch of [{ webGpu: false }, { text: 'a'.repeat(521) }, { text: 'a\nb' }, { beam: 2 }]) {
+            await expect(router.run({ ...input, ...patch })).resolves.toMatchObject({ text: '回退' });
+        }
+        expect(available).not.toHaveBeenCalled();
+        await expect(router.run(input)).resolves.toMatchObject({ backend: 'webgpu', text: '你好' });
+        expect(wasm).toHaveBeenCalledTimes(4);
+    });
+
+    it.each(['不可用', '编译失败', 'device.lost'])('%s 自动重试 WASM', async failure => {
+        const { router, available, translate, wasm } = setupRouter();
+        if (failure === '不可用') available.mockResolvedValue(false);
+        else if (failure === '编译失败') vi.mocked(gpu.init).mockRejectedValue(new Error(failure));
+        else translate.mockRejectedValue(new Error(failure));
+        await expect(router.run(input)).resolves.toMatchObject({ text: '回退' });
+        expect(wasm).toHaveBeenCalledWith(input);
     });
 });

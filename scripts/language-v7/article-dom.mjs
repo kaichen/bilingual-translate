@@ -2,7 +2,8 @@
 import { replay } from '../language/v2/dom.mjs';
 
 const article = 'article,[role="article"]';
-const excluded = 'aside,nav,blockquote,header,footer,form,details:not([open]),[role="navigation"],[data-bt-translated="true"]';
+const excluded = 'aside,nav,blockquote,header,footer,form,figure,figcaption,details:not([open]),' +
+    '[role="navigation"],[role="complementary"],[role="note"],[role="banner"],[role="contentinfo"],[data-bt-translated="true"]';
 const key = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 export function collect(api, target) {
@@ -45,6 +46,9 @@ export function collect(api, target) {
 
 // 复用既有目标段的校验和还原。若选中的邻段被替换、隐藏或重排，则丢弃旧请求的回填。
 export function replayArticle(api, target, model, policy, translate) {
+    if (policy.page || policy.local || policy.sources?.length || target.host.closest('[lang]')?.getAttribute('lang')?.trim()) {
+        return replay(api, target, model, policy, translate);
+    }
     const context = collect(api, target);
     if (!context.length) return replay(api, target, model, policy, translate);
     const guarded = {

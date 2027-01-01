@@ -22,6 +22,31 @@ test('同篇文章首段和距离最近的段落不包括隐藏、受保护、�
     assert.deepEqual(collect(api, target), []);
 }));
 
+test('继承页面语言或指定原文时，直接使用原有决策，不附带邻段', () => withDom(async api => {
+    document.body.innerHTML = '<article><p>' + first + '</p><p id="read">' + current + '</p><p>' + second + '</p></article>';
+    const target = elementTarget(document.querySelector('#read'));
+    let calls = 0;
+    const model = {predict(input) {
+        calls++;
+        assert.equal(input.neighbors, undefined);
+        if (!input.sources) assert.equal(input.local, 'fr');
+        return {ranges: []};
+    }};
+    document.documentElement.lang = 'fr';
+    await replayArticle(api, target, model, {}, () => assert.fail());
+    document.documentElement.removeAttribute('lang');
+    await replayArticle(api, target, model, {sources: ['en']}, () => assert.fail());
+    assert.equal(calls, 2);
+}));
+
+test('排除独立的侧栏、图注和导航，首段与近段均来自主文章', () => withDom(api => {
+    document.body.innerHTML = '<article><div role="complementary"><p>' + unrelated + '</p></div>' +
+        '<p>' + first + '</p><p>' + second + '</p><figure><p>' + unrelated + '</p></figure>' +
+        '<div role="navigation"><p>' + unrelated + '</p></div><p id="read">' + current + '</p></article>';
+    const target = elementTarget(document.querySelector('#read'));
+    assert.deepEqual(collect(api, target).map(x => x.text), [first, second]);
+}));
+
 test('距离相同优先上文，按码点截取，只有本段进入请求并能完整撤销', () => withDom(async api => {
     const lead = '山'.repeat(223) + '🧭' + first;
     document.body.innerHTML = '<article><p>' + lead + '</p><p>' + second + '</p><p id="read">' + current +

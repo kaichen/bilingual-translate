@@ -1,0 +1,42 @@
+{
+  "KDE4-de-en.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/de-en.txt.zip",
+    "sha256": "b84a04507395bdb4d0fa8d501e8bd0f9bc1aeaa507f15ce28eaaf777b668ee12"
+  },
+  "KDE4-en-es.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-es.txt.zip",
+    "sha256": "010f5538095fe328ca6adb9423905d153ab5d671f1933f82b8c3518a60938a81"
+  },
+  "KDE4-en-fr.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-fr.txt.zip",
+    "sha256": "7ffc0c96d8b27740f58ebaf84a0d3434bb130e714e1a1b9522cb6d3fbb313034"
+  },
+  "KDE4-en-it.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-it.txt.zip",
+    "sha256": "a25227326866a070251a75119f2e5d0554a9bf0d8c8aa5d41487f4288b834600"
+  },
+  "KDE4-en-ja.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-ja.txt.zip",
+    "sha256": "9581b87829c340b866034143fdad6cd5046d30cd725a47ffe1d9c66a6e7d350f"
+  },
+  "KDE4-en-ko.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-ko.txt.zip",
+    "sha256": "684aafe257953e94dad8891fd48eff3d2c7b91366ba7dd30c0aa65e0f69e45cf"
+  },
+  "KDE4-en-pt.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-pt.txt.zip",
+    "sha256": "de5b83dbe55657e597b73724c76e9a04eb2b2c5818688107bad7b757d1817c99"
+  },
+  "KDE4-en-ru.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-ru.txt.zip",
+    "sha256": "00cb4e04247b1e433e5f0da94f1cb6db70f45aa8e160cc05aa4584dccd0c1dd5"
+  },
+  "KDE4-en-uk.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-uk.txt.zip",
+    "sha256": "44f80708995357b76588c84ccf6bccc2c696f58af22512fcd068ebf83312c953"
+  },
+  "KDE4-en-zh_CN.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-KDE4/v2/moses/en-zh_CN.txt.zip",
+    "sha256": "94f50453f7bd2dc09627675e6bffb688a3c7398bd8c5e7d2f590c7aa7d4a0626"
+  }
+}

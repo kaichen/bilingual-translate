@@ -1,0 +1,33 @@
+import json
+from unittest import TestCase, skipUnless
+
+from training import ROOT, digest, filter_pairs, key, reserved
+
+
+class TrainingData(TestCase):
+    def test_exclude_all_translations_in_both_directions(self):
+        pairs = [
+            ('Hold', 'it', 'Mantieni'),
+            ('Hold', 'fr', 'Conserver'),
+            ('Retry', 'es', 'Reintentar'),
+            ('New entry', 'de', 'Eintrag'),
+            ('Create one', 'es', 'eintrag'),
+            ('Lock', 'fr', 'Verrouiller'),
+        ]
+        observed = {row['text'] for row in filter_pairs(pairs, {'conserver', 'retry'}, set())}
+        self.assertEqual(observed, {'New entry', 'Create one', 'Lock', 'Verrouiller'})
+
+    @skipUnless((ROOT / 'open/kde.jsonl').exists(), '需先准备 KDE4 语料')
+    def test_actual_groups_and_texts(self):
+        texts, groups = reserved()
+        data = (ROOT / 'open/kde.jsonl').read_bytes()
+        self.assertEqual(digest(data), 'e8ce1dfde0b8ef7b330844e7bd814baed0e83fc8adac9cd306eaf6fd0ff1ff02')
+        current = set()
+        for line in data.splitlines():
+            row = json.loads(line)
+            norm = key(row['text'])
+            self.assertNotIn(norm, texts)
+            texts.add(norm)
+            current.add(row['group'])
+        self.assertTrue(current.isdisjoint(groups))
+        self.assertEqual(len(current), 138023)

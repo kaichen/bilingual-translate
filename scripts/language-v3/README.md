@@ -22,3 +22,14 @@ mise exec -- pnpm exec node scripts/language-v3/search/evaluate.mjs base both-1
 ```
 
 仅用 v1、v2 开放训练数据。对中文和日文、俄文和乌克兰文分别统计单字与相邻双字，量化对数频率比，合计 16,384 字节。比较相同的 `han35` 短句策略和加表策略。只测单段且字母数低于 60 的开发输入。界面漏译 9 → 8，同语多送 546 → 453，范围外送译 80 → 70。正文漏译均为 4，同语多送 93 → 54。该对照未满足上线标准。
+
+## 独立界面训练数据
+
+按 [v2 步骤](../language/v2/README.md) 先准备旧分区。新增 [OPUS KDE4 v2](https://opus.nlpl.eu/datasets/KDE4) 的 10 个英译语对，使用 [Moses 双语文本](https://opus.nlpl.eu/download-formats)。数据来自 KDE 本地化贡献者，引用 Jörg Tiedemann, 2012, *Parallel Data, Tools and Interfaces in OPUS*。原始归档与许可留在本地，项目中仅记录[下载地址和校验值](kde.json)。
+
+```sh
+agent-python -B scripts/language-v3/training.py --fetch
+agent-python -B -m unittest discover -s scripts/language-v3 -v
+```
+
+以规范化英文原句为组。任一原句或译文与 v1、v2 分区重叠就移除整组，另排除占位符和跨语种同形冲突。产生 138,023 组共 1,066,886 条。测试逐条核对规范化文本唯一性和分区隔离，检验训练文件摘要。第二次运行可省略 `--fetch`。

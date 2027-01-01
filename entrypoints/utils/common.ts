@@ -1,5 +1,5 @@
 // 防抖限流函数，可传递参数
-import { detectLanguageCode } from "./lang-detect";
+import { commonScriptCounts, detectLanguageCode, detectTrigramLanguage, hasLetter, scanCommonScripts } from "./lang-detect";
 
 // 防抖限流函数，可传递参数
 export function throttle(fn: (...args: any[]) => void, interval: number) {
@@ -17,35 +17,35 @@ export function throttle(fn: (...args: any[]) => void, interval: number) {
 const DETECT_LANG_CACHE_MAX = 512;
 const detectLangCache = new Map<string, string>();
 
+function mapLanguageCode(find: string): string {
+    switch (find) {
+        case "cmn": return "zh-Hans";
+        case "eng": return "en";
+        case "jpn": return "ja";
+        case "kor": return "ko";
+        case "fra": return "fr";
+        case "rus": return "ru";
+        default: return find;
+    }
+}
+
 // 输出标准的语言类型，franc 只返回最可信的结果，francAll 返回所有结果并包含确信度
 export function detectlang(origin: string): string {
     const cached = detectLangCache.get(origin);
     if (cached !== undefined) return cached;
-    const find = detectLanguageCode(origin);
-    let result: string;
-    // 返回对应的标准语言代码
-    switch (find) {
-        case "cmn":
-            result = "zh-Hans";
-            break;
-        case "eng":
-            result = "en";
-            break;
-        case "jpn":
-            result = "ja";
-            break;
-        case "kor":
-            result = "ko";
-            break;
-        case "fra":
-            result = "fr";
-            break;
-        case "rus":
-            result = "ru";
-            break;
-        default:
-            result = find; // 返回其他语言的识别结果
+    const result = mapLanguageCode(detectLanguageCode(origin));
+    if (detectLangCache.size >= DETECT_LANG_CACHE_MAX) {
+        const oldest = detectLangCache.keys().next().value;
+        if (oldest !== undefined) detectLangCache.delete(oldest);
     }
+    detectLangCache.set(origin, result);
+    return result;
+}
+
+function detectAsciiLatinLang(origin: string): string {
+    const cached = detectLangCache.get(origin);
+    if (cached !== undefined) return cached;
+    const result = mapLanguageCode(detectTrigramLanguage(origin, "Latin", true));
     if (detectLangCache.size >= DETECT_LANG_CACHE_MAX) {
         const oldest = detectLangCache.keys().next().value;
         if (oldest !== undefined) detectLangCache.delete(oldest);
@@ -63,8 +63,19 @@ const PAGE_SAMPLE_MAX_LENGTH = 2000;
 const NON_LATIN_LANGUAGE = /^(ja|zh|ko|ru|uk|bg|sr|be|ar|he|fa|th|hi|el|jpn|cmn|kor|rus|ukr|bul|srp|bel|arb|heb|pes|tha|hin|ell)\b/;
 const CYRILLIC_LANGUAGE = /^(ru|uk|bg|sr|be|rus|ukr|bul|srp|bel)\b/;
 
-// 单遍正则同时统计假名 / 汉字 / 韩文 / 西里尔 / 拉丁 / 其他字母，避免 6 次全文扫描和临时数组分配。
-const RE_SCRIPTS = /([\p{Script=Hiragana}\p{Script=Katakana}])|(\p{Script=Han})|(\p{Script=Hangul})|(\p{Script=Cyrillic})|(\p{Script=Latin})|(\p{L})/gu;
+function isWhitespaceCode(code: number): boolean {
+    if (code <= 0x20) return code === 0x20 || (code >= 0x09 && code <= 0x0D);
+    if (code < 0xA0) return false;
+    return code === 0xA0
+        || code === 0x1680
+        || (code >= 0x2000 && code <= 0x200A)
+        || code === 0x2028
+        || code === 0x2029
+        || code === 0x202F
+        || code === 0x205F
+        || code === 0x3000
+        || code === 0xFEFF;
+}
 
 // 语言判断结果：certain 为 false 表示靠页面语言兜底得来，只能用来判断「已是目标语言」，不能据此排除原文语言。
 export interface DetectedLanguage {
@@ -76,29 +87,32 @@ export interface DetectedLanguage {
 // 没有任何文字（数字、符号、空白）或无从判断时返回 undefined。纯函数，可单测。
 // pageLanguage 可传函数，只在真正要用页面语言的分支才求值。
 export function detectTextLanguage(text: string, pageLanguage?: string | (() => string | undefined)): DetectedLanguage | undefined {
-    let kana = 0, han = 0, hangul = 0, cyrillic = 0, latin = 0, other = 0;
-    RE_SCRIPTS.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = RE_SCRIPTS.exec(text)) !== null) {
-        if (match[1] !== undefined) kana++;
-        else if (match[2] !== undefined) han++;
-        else if (match[3] !== undefined) hangul++;
-        else if (match[4] !== undefined) cyrillic++;
-        else if (match[5] !== undefined) latin++;
-        else other++;
-    }
-    const letters = kana + han + hangul + cyrillic + latin + other;
+    const letters = scanCommonScripts(text);
     if (!letters) return undefined;
+    const kana = commonScriptCounts[0];
+    const han = commonScriptCounts[1];
+    const hangul = commonScriptCounts[2];
+    const cyrillic = commonScriptCounts[3];
+    const latin = commonScriptCounts[4];
+    const other = commonScriptCounts[5];
+    const isAscii = commonScriptCounts[6] === 1;
 
     // 日文、中文、韩文里常夹着拉丁字母的品牌名和术语，一个字的信息量也更大，按 3 倍计。
     const cjk = (kana + han) * 3;
-    const top = Math.max(cjk, hangul * 3, cyrillic, latin, other);
-    const long = text.trim().length >= STATISTICAL_MIN_LENGTH;
+    const hangulScore = hangul * 3;
+    const top = Math.max(cjk, hangulScore, cyrillic, latin, other);
     const page = () => typeof pageLanguage === 'function' ? pageLanguage() : pageLanguage;
     const certain = (language: string) => ({ language, certain: true });
     const guess = (language: string | undefined) => language ? { language, certain: false } : undefined;
-    const statistical = (force = false) => {
-        const detected = long || force ? detectlang(text.trim()) : 'und';
+    const statistical = (force = false, asciiLatin = false) => {
+        let start = 0;
+        let end = text.length;
+        while (start < end && isWhitespaceCode(text.charCodeAt(start))) start++;
+        while (end > start && isWhitespaceCode(text.charCodeAt(end - 1))) end--;
+        const trimmedLen = end - start;
+        if (!force && trimmedLen < STATISTICAL_MIN_LENGTH) return undefined;
+        const trimmed = start === 0 && end === text.length ? text : text.slice(start, end);
+        const detected = asciiLatin ? detectAsciiLatinLang(trimmed) : detectlang(trimmed);
         return detected === 'und' ? undefined : certain(detected);
     };
 
@@ -107,7 +121,7 @@ export function detectTextLanguage(text: string, pageLanguage?: string | (() => 
         if (kana) return certain('ja');
         return certain(/^(ja|jpn)\b/.test(page() ?? '') ? 'ja' : 'zh-Hans');
     }
-    if (top === hangul * 3) return certain('ko');
+    if (top === hangulScore) return certain('ko');
     if (top === cyrillic) {
         const statistic = statistical();
         if (statistic) return statistic;
@@ -116,7 +130,7 @@ export function detectTextLanguage(text: string, pageLanguage?: string | (() => 
     }
     if (top === latin) {
         // 短的拉丁字母文本统计检测不可靠：跟随页面语言；非拉丁语页面里的短句按英语。都只是猜测。
-        const statistic = statistical();
+        const statistic = statistical(false, isAscii);
         if (statistic) return statistic;
         const language = page();
         return guess(!language ? undefined : NON_LATIN_LANGUAGE.test(language) ? 'en' : language);
@@ -190,7 +204,7 @@ export function getPageLanguage(): string | undefined {
 export function shouldSkipTranslation(
     text: string, targetLang: string, sourceLanguages: string[] = [], pageLanguage: () => string | undefined = getPageLanguage,
 ): boolean {
-    if (!text || !/\p{L}/u.test(text)) return true;
+    if (!text || !hasLetter(text)) return true;
     const detected = detectTextLanguage(text, pageLanguage);
     if (!detected) return false;
     if (detected.language === targetLang) return true;

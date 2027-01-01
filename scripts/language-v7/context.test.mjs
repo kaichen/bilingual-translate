@@ -20,6 +20,40 @@ test('完整外语正文不被同页主语种覆盖，正文引用书目时也�
     }
 });
 
+test('单个正文和另一条书目不能覆盖具有独立短语的外文题名', () => {
+    const text = 'Brown, A. Coastal Routes and Maritime Trade in the Northern Seas. River Press, 2008, pp. 24–38.';
+    const second = 'Davis, L. An Atlas of Coastal Communities and Old Sea Routes. North Press, 2011, pp. 32–48.';
+    const full = {ranges: [[0, text.length]], nn: 0};
+    assert.equal(contextual({...input, text, neighbors: [lead, second]}, full, french, 'list'), full);
+});
+
+test('两段无法识别不等于一致，正文冲突时拒绝改变任一方向', () => {
+    for (const mode of ['agree', 'pair', 'fallback', 'list']) {
+        for (const raw of [skipped, sent]) {
+            assert.equal(contextual(input, raw, () => undefined, mode), raw);
+            assert.equal(contextual(input, raw, s => s === lead ? 'fr' : 'en', mode), raw);
+            assert.equal(contextual(input, raw, s => s === near ? 'fr' : undefined, mode), raw);
+        }
+        assert.equal(contextual({...input, neighbors: [lead, 'short']}, sent, french, mode), sent);
+    }
+});
+
+test('书目紧跟外语正文时保留完整句，不能让邻段覆盖独立语言证据', () => {
+    const samples = [
+        'This library contains several rare manuscript collections from the northern coast. Brown, A., Coastal Archives, 2004, pp. 20–30.',
+        'La exposición reúne mapas antiguos conservados durante siglos por investigadores europeos. Santos, M., Atlas Marítimo, 2004, pp. 13–27.',
+        'وُلد المؤرخ في مدينة ساحلية صغيرة، ودرس الوثائق القديمة سنوات طويلة، ثم نشر بحثاً مفصلاً عن طرق التجارة بين المدن. Martin, A., Archives du Port, 2004, pp. 18–31.',
+        '本館長年保存北方沿海村落的航海紀錄，研究團隊整理手稿和歷史地圖，並向公眾開放原始資料，地方學者也持續參與相關研究與教育活動. Lin, M., Coastal Records, 2006, pp. 15–28.',
+        'Independent researchers published a detailed report on the coast last year. Simon, M. Collections, 2005, pp. 12–16.',
+    ];
+    for (const text of samples) {
+        const full = {ranges: [[0, text.length]], nn: 0};
+        for (const mode of ['pair', 'list', 'agree', 'fallback']) {
+            assert.equal(contextual({...input, text}, full, french, mode), full);
+        }
+    }
+});
+
 test('只调整完整书目。原有边界、原文列表和层级语言优先', () => {
     assert.equal(entry(book), true);
     assert.deepEqual(contextual(input, sent, french, 'agree'), skipped);
@@ -34,12 +68,13 @@ test('只调整完整书目。原有边界、原文列表和层级语言优先',
 
 test('上下文冲突、无上下文和单邻段不可直接触发同语跳过', () => {
     assert.equal(contextual(input, sent, s => s === near ? 'es' : 'fr', 'agree'), sent);
-    assert.equal(contextual(input, sent, s => s === near ? 'es' : 'fr', 'lead'), sent);
+    assert.equal(contextual(input, sent, s => s === near ? 'es' : 'fr', 'list'), sent);
     const withBook = {...input, neighbors: [lead, book]};
-    assert.deepEqual(contextual(withBook, sent, s => s === lead ? 'fr' : 'en', 'lead'), skipped);
+    assert.equal(contextual(withBook, sent, s => s === lead ? 'fr' : 'en', 'list'), sent);
     const one = {...input, neighbors: [lead]};
     assert.equal(contextual(one, sent, french, 'fallback'), sent);
     assert.equal(contextual(one, skipped, () => undefined, 'pair'), skipped);
-    assert.deepEqual(contextual(one, skipped, () => undefined, 'fallback'), sent);
+    assert.equal(contextual(one, skipped, () => undefined, 'fallback'), skipped);
+    assert.deepEqual(contextual(one, skipped, () => 'other', 'fallback'), sent);
     assert.deepEqual(contextual({...input, to: 'en'}, skipped, french, 'agree'), sent);
 });

@@ -7,7 +7,7 @@ import { candidates, create, resources } from './pipeline.mjs';
 import { contextual, entry, reader } from './context.mjs';
 
 function comparisons(rows, auto, modes) {
-    const options = candidates.authors;
+    const options = candidates.editions;
     const weights = resources(options), model = create(weights, options);
     const read = reader(weights, options);
     const scores = Object.fromEntries(modes.map(k => [k, {missed: 0, redundant: 0, outside: 0, fixed: 0, lost: 0}]));

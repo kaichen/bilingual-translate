@@ -3,12 +3,12 @@ import { contextual, reader } from './context.mjs';
 
 export { resources } from '../language-v6/pipeline.mjs';
 
-const authors = prior.authors;
-const agree = {...authors, contextMode: 'agree'};
-const pair = {...authors, contextMode: 'pair'};
-const fallback = {...authors, contextMode: 'fallback'};
-const lead = {...authors, contextMode: 'lead'};
-export const candidates = {lead, agree, pair, fallback, authors};
+const editions = prior.editions;
+const agree = {...editions, contextMode: 'agree'};
+const pair = {...editions, contextMode: 'pair'};
+const fallback = {...editions, contextMode: 'fallback'};
+const list = {...editions, contextMode: 'list'};
+export const candidates = {list, agree, pair, fallback, editions};
 
 export function create(data, options) {
     const original = base(data, options);

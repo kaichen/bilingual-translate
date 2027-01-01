@@ -1,0 +1,34 @@
+{
+  "h/unknown": {
+    "size": 2561,
+    "groups": 2561,
+    "languages": 81,
+    "sha256": "0a7875a95448deb0673a6316ba99af3f340a583e2f16df9002a31fc7a785582c"
+  },
+  "h/wiki": {
+    "size": 2640,
+    "groups": 2640,
+    "languages": 11,
+    "sha256": "87420bf15b3ffbe2cbbcd57f2fae31f1184ca99f299f3c5d404b14dc1c0040af"
+  },
+  "i/unknown": {
+    "size": 2592,
+    "groups": 2592,
+    "languages": 81,
+    "sha256": "24eb372dc5d8b9e0d82546fb9548b9f48f213ebd17927907d2cb4d29e7d7cb7f"
+  },
+  "i/wiki": {
+    "size": 2640,
+    "groups": 2640,
+    "languages": 11,
+    "sha256": "6d0fb60f7ae786014c191c4ec5ff04d84d779000112db82bbc354a6e06991a40"
+  },
+  "masked-a": {
+    "size": 10433,
+    "sha256": "f8676ae9ab4b0a2a176cccaacba3bb1cd681ced63313722e3c22b7b7059f0e1c"
+  },
+  "masked-b": {
+    "size": 10433,
+    "sha256": "fa84f9195388a80c61808b00936dbb061da228a7ba278b8428718bc3cf1a7a6b"
+  }
+}

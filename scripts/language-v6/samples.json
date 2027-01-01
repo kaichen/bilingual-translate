@@ -1,0 +1,26 @@
+{
+  "h/prose": {
+    "size": 10000,
+    "groups": 9871,
+    "languages": 10,
+    "sha256": "a061e1b691f1ad750a1565ad30d2e7d3b0a4ada344fe4d8cbac931ce4c3fa5d5"
+  },
+  "h/ui": {
+    "size": 11405,
+    "groups": 1066,
+    "languages": 11,
+    "sha256": "3c6a347914a1b169a0d3c44f3e03d8674c12b7751f0b06fa2ab25316ee1f320e"
+  },
+  "i/prose": {
+    "size": 10000,
+    "groups": 9864,
+    "languages": 10,
+    "sha256": "100777918b26d00df1faad2b6a2906aee1952bb0dd33c4670efdec5b01530cca"
+  },
+  "i/ui": {
+    "size": 9197,
+    "groups": 867,
+    "languages": 11,
+    "sha256": "34616b83d8d7142637ed5604000f8cb258aab42891172797ea20110b449a623a"
+  }
+}

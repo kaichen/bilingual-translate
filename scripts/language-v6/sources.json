@@ -1,0 +1,46 @@
+{
+  "gnome-control-center.tar.xz": {
+    "url": "https://ftp.debian.org/debian/pool/main/g/gnome-control-center/gnome-control-center_51.1.orig.tar.xz",
+    "sha256": "1054976c2f1977f770ba134b872f547c89db7005e4422f09a96d521379c083cb"
+  },
+  "gnome-builder.tar.xz": {
+    "url": "https://ftp.debian.org/debian/pool/main/g/gnome-builder/gnome-builder_50.0.orig.tar.xz",
+    "sha256": "46d54fd13f4f4bdb6eed7d004b499d0b6d9a76a6fafc68ad16c389953fd92f46"
+  },
+  "de-en.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/de-en.txt.zip",
+    "sha256": "54617c1d134f7775d598066ebd25a5968217807288ac5b457c94bedf8c87d704"
+  },
+  "en-es.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-es.txt.zip",
+    "sha256": "bfc160f021af8c667182cc7425ccabfab34b29943e4d02ebe21b6bf229f8d642"
+  },
+  "en-fr.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-fr.txt.zip",
+    "sha256": "abea68d59b79ab2882015747f6a4fd403d374f4d46b3f314b2a93e02d189ab14"
+  },
+  "en-it.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-it.txt.zip",
+    "sha256": "44fbeb026eb2d36c9b294f3700d33b67d4dedf6eb552858202c9b75842cabc41"
+  },
+  "en-jp.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-jp.txt.zip",
+    "sha256": "e6239522c8e9622a10511d12aeac6734698ddd1905c1a82f63810da2a4fa932c"
+  },
+  "en-ko.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-ko.txt.zip",
+    "sha256": "b8d91a43ac305bd54f98edcf2598686cc7b1e6ab3bdae05fb0983a3644a68144"
+  },
+  "en-pt.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-pt.txt.zip",
+    "sha256": "6c173d6bdfeb4f80d0bb0447b892cddb0c01c84e6f016d58641f965ae9bb7c85"
+  },
+  "en-ru.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-ru.txt.zip",
+    "sha256": "4bd4960fb71e63323ab80362de3c7079c8770785aa6b972deda268571ecc3565"
+  },
+  "en-zhs.txt.zip": {
+    "url": "https://object.pouta.csc.fi/OPUS-GlobalVoices/v2018q4/moses/en-zhs.txt.zip",
+    "sha256": "33833f1ce5657a0e866f8b0ec746974ce9b88fe6dab179214d6e2fd412e5aa80"
+  }
+}

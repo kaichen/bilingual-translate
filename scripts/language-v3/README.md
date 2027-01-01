@@ -13,3 +13,12 @@
 ## 数据边界
 
 原文、模型和临时产物均放在仓库忽略的 `.agents/out/language-v3`。准备数据时允许读取原分区的去重键和完整性摘要。拟合只用专门的训练分区。选型只读取开放开发输入。保留 [v2 冻结记录](../language/v2/freeze-a.json) 和 [A 轮报告](../language/v2/result-a.json)。
+
+## 字系对照
+
+```sh
+mise exec -- pnpm exec node scripts/language-v3/search/train.mjs
+mise exec -- pnpm exec node scripts/language-v3/search/evaluate.mjs base both-1
+```
+
+仅用 v1、v2 开放训练数据。对中文和日文、俄文和乌克兰文分别统计单字与相邻双字，量化对数频率比，合计 16,384 字节。比较相同的 `han35` 短句策略和加表策略。只测单段且字母数低于 60 的开发输入。界面漏译 9 → 8，同语多送 546 → 453，范围外送译 80 → 70。正文漏译均为 4，同语多送 93 → 54。该对照未满足上线标准。

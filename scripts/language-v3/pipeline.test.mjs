@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compose, defaults, send } from './pipeline.mjs';
+import { body } from './evidence.mjs';
+
+const models = {
+    latin() { return new Float64Array([10, 1, 1, 0, 0, 0]); },
+    nonLatin() { return {lang: 'zh-Hans', margin: 6}; },
+};
+
+test('逐槽独立判定，保留相邻同语槽、非 BMP 字符和原文坐标', () => {
+    const runner = compose(models, defaults);
+    const text = '😀确认Go!Next';
+    const slots = [{start: 0, end: 4}, {start: 4, end: 7}, {start: 7, end: text.length}];
+    assert.deepEqual(runner.predict({text, slots, to: 'zh-Hans'}), {ranges: [[4, 7], [7, 11]], nn: 0});
+    assert.deepEqual(runner.predict({text, slots, to: 'en'}).ranges, [[0, 4]]);
+    assert.deepEqual(runner.predict({text, slots, to: 'fr'}).ranges, [[0, 4], [4, 7], [7, 11]]);
+    assert.throws(() => runner.predict({text, slots: [{start: 0, end: 1}], to: 'en'}), RangeError);
+});
+
+test('未知证据、弱证据和明确语言在不同原文配置下独立决策', () => {
+    const x = {length: 80, possible: 'fr'};
+    assert.equal(send(x, {to: 'fr'}, defaults), true);
+    assert.equal(send(x, {to: 'en', sources: ['fr']}, defaults), true);
+    assert.equal(send(x, {to: 'en', sources: ['ru']}, defaults), false);
+    assert.equal(send({length: 80}, {to: 'en', sources: ['nl']}, defaults), true);
+    assert.equal(send({length: 80, lang: 'fr'}, {to: 'fr'}, defaults), false);
+    assert.equal(send({length: 0}, {to: 'en'}, defaults), false);
+});
+
+test('只从有独立正文的推断输入剥离外文括注', () => {
+    const text = '位于城市西侧的一座大型图书馆，设有开放阅览室并定期举办文学讲座。'.repeat(3);
+    assert.equal(body(text + '（Public library）'), text + ' ');
+    const quote = '简介（' + 'This paragraph supplies the full description. '.repeat(4) + '）';
+    assert.equal(body(quote), quote);
+});

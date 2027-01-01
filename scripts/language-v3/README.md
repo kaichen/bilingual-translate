@@ -104,3 +104,9 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 ## 低置信度校准训练集
 
 基础模型固定在 `4b01546`。额外使用 Debian 发行包中 [Audacity](https://deb.debian.org/debian/pool/main/a/audacity/)、[Blender](https://deb.debian.org/debian/pool/main/b/blender/)、[Ardour](https://deb.debian.org/debian/pool/main/a/ardour/) 的 GNU gettext 消息，仅用于第二阶段训练。使用各项目本地化贡献者的原文及译文，不安装包。运行 `agent-python -B scripts/language-v3/calibration.py --fetch` 和上述语料测试。与所有已有分区按原文组排重后保留 33,967 组、274,426 条。基础分类器、通用词频和领域词表不使用这个分区。
+
+## 小型 NN 对照
+
+`mise exec -- pnpm exec node scripts/language-v3/train-calibration.mjs` 训练 48→16→6 的残差网络。另加 `--check` 复建并比对权重。只对基础模型分差不超过 8 的纯拉丁短句训练。按原文组散列的首个十六进制字符留出 0 组做内部检查。训练 29,597 条，分差低于 3.5 的内部检查共 709 条，语种误判由 189 降到 165。权重 3,544 字节，组合后共 261,818 字节。
+
+开放 UI 中按分差 3.5 路由 716/8,763 条。关闭复核、残差系数 0.6、1 和 1.5 的漏译/同语多送/范围外依次为 25/44/21、22/45/19、23/45/20 和 21/49/18。对应 DOM 为 13/52/0、10/51/0、9/51/0 和 10/57/0。复核能修复部分漏译，语种准确率改善没有稳定转化为同语多送下降。仅将其保留为候选。

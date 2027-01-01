@@ -8,6 +8,7 @@ import { classifier, latin } from './latin.mjs';
 import { lexicon } from './lexicon.mjs';
 import { classify } from './evidence.mjs';
 import { boundaries } from './boundaries.mjs';
+import { calibrator } from './calibrate.mjs';
 
 export const defaults = {weight: .6, bias: -.4, support: 1.4, coverage: .45, target: 0, source: 2, compact: true};
 
@@ -18,13 +19,15 @@ export function resources(options) {
         lexicon: readFileSync(root + (options.compact ? 'compact' : 'lexicon') + '.bin'),
         nonLatin: readFileSync(root + 'search/nonlatin-fused.bin'),
         ...(options.compact && {cyrillic: readFileSync(root + 'search/cyr-lexical.bin')}),
+        ...(options.route > 0 && {calibration: readFileSync(root + 'calibration.bin')}),
         vocabulary: readFileSync('.agents/out/language-v2/vocabulary.bin'),
     };
 }
 
 export function load(data) {
     return {latin: classifier(data.latin), lookup: lexicon(data.lexicon),
-        nonLatin: nonLatin(data.nonLatin), correct: data.cyrillic && cyrillic(data.cyrillic), profile: vocabulary(data.vocabulary)};
+        nonLatin: nonLatin(data.nonLatin), correct: data.cyrillic && cyrillic(data.cyrillic),
+        review: data.calibration && calibrator(data.calibration), profile: vocabulary(data.vocabulary)};
 }
 
 export function send(result, input, options) {
@@ -49,11 +52,18 @@ export function compose(models, options) {
             const cuts = options.explicit && !slots.length && !hints.length ?
                 [0, text.length] : options.raw ? partitions(text, hints, slots) : boundaries(input, infer);
             const ranges = [];
+            let nn = 0;
             for (let i = 1; i < cuts.length; i++) {
                 const start = cuts[i - 1], end = cuts[i];
-                if (send(infer(text.slice(start, end)), input, options)) ranges.push([start, end]);
+                const part = text.slice(start, end);
+                let result = infer(part);
+                if (result.length < 60 && result.scores && result.margin < options.route) {
+                    result = models.review(part, models, result, options.factor);
+                    nn++;
+                }
+                if (send(result, input, options)) ranges.push([start, end]);
             }
-            return {ranges, nn: 0};
+            return {ranges, nn};
         },
     };
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attached, label } from './pipeline.mjs';
+import { attached, label, partition, typography } from './pipeline.mjs';
+import { defaults } from '../language-v3/pipeline.mjs';
 
 test('短标签可以用本地文字复核，已有语种证据不受影响', () => {
     const infer = text => !/[a-z]/iu.test(text) && /[标记]/u.test(text) ? {lang: 'zh-Hans'} : {};
@@ -17,4 +18,21 @@ test('大写标识符、尾注与句尾运算式可随原文，两个句子仍�
     for (const text of ['Click here. この文を読みますか？(A)', '确定。Press enter.', '编辑器\nABC.X', 'One. Two.']) {
         assert.ok(!attached(text), text);
     }
+});
+
+test('日期和完整句子不应用排版偏置，紧排标题与空格标题方向不同', () => {
+    for (const text of ['2026年5月', '製品2号。', '正式公文和通用标题第2号']) assert.equal(typography(text), 0);
+    assert.ok(typography('A版') < 0 && typography('A 版') > 0);
+});
+
+test('词级复核以槽为单位，快捷键不影响相邻的真实外语句，记录每次前向', () => {
+    const model = partition({
+        latin: () => new Float64Array([1, 0, -3, -4, -5, -6]),
+        lookup: () => undefined,
+        review: (_part, _models, r) => r,
+    }, {...defaults, bias: 0, route: 3.5, tie: .75, acronym: true, titleTie: 1.25});
+    const text = 'Brand Namehello', slots = [{start: 0, end: 10}, {start: 10, end: 15}];
+    assert.deepEqual(model.predict({text, to: 'fr', slots}), {ranges: [[10, 15]], nn: 2});
+    assert.deepEqual(model.predict({text, to: 'fr', slots, sources: ['en']}),
+        {ranges: [[0, 10], [10, 15]], nn: 2});
 });

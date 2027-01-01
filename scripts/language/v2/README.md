@@ -46,6 +46,26 @@ agent-python -B scripts/language/v2/extra.py --fetch
 agent-python -B -m unittest discover -s scripts/language/v2 -v
 ```
 
+## 领域对照
+
+```sh
+agent-python -B scripts/language/v2/train.py --control
+agent-python -B scripts/language/v2/train.py
+mise exec -- pnpm exec node scripts/language/v2/check-linear.mjs
+```
+
+两组均按 Unicode 码点提取 1–4 元字符组合和 2–24 字符的整词，散列到 16,384 桶，以每句特征数的平方根归一化。训练 8 轮后逐通道量化为 int8，保留浮点缩放与偏置，每份权重 180,312 字节。控制组使用原有训练集，实验组加入新文案。同机两次训练分别逐字节一致。两组 Python 与 JS 的 3,186 条预测一致。
+
+只按 DOM 边界切分，去掉额外规则。对照组与实验组在开发集的漏译次数如下。
+
+| 来源 | 原语料 | 加入界面语料 |
+|---|---:|---:|
+| 界面 | 228 | 121 |
+| 正文 | 32 | 22 |
+| 百科 | 13 | 11 |
+| 未见语种 | 428 | 368 |
+| DOM 混排 | 186 | 149 |
+
 ## 限制
 
 语种采用来源标签。WiLI 不提供可用于分组的完整百科页面 ID，按段落排除文本重合，不能排除语义近似改写。未知语言指模型训练标签之外的语言，部分与已知语言共用文字体系。评测不衡量译文质量或真实流量占比。

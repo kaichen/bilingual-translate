@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { review, russian, sentence } from './pipeline.mjs';
+import { review, russian, sentence, unsupported } from './pipeline.mjs';
 
 const a = '🧭 An illustrated introduction to the history of the old canals in the city.';
 const b = 'A short book on transport policy and urban development in modern Europe.';
@@ -47,4 +47,13 @@ test('西里尔字母的长专名仍需字符证据，乌克兰字符和证据�
     const book = 'Журнал европейских авторов, материалы конференции по проблемам экологии, 2002. С. 20.';
     assert.equal(russian(book, false, script, profile), true);
     assert.equal(russian(book, false, script, () => ({grams: .8})), false);
+});
+
+test('词表覆盖不足时复核普通词，不用另一个语种的低覆盖推翻已有的英语判断', () => {
+    const low = lang => () => ({lang, coverage: .25});
+    assert.equal(unsupported(a, 'en', low('en')), true);
+    assert.equal(unsupported(a, 'en', low('es')), false);
+    const note = 'La fête du village et les anciens habitants du quartier.';
+    assert.equal(unsupported(note, 'fr', low('fr'), () => ({grams: .8})), false);
+    assert.equal(unsupported(note, 'fr', low('fr'), () => ({grams: .6})), true);
 });

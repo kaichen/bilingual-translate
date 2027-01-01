@@ -11,7 +11,8 @@ const imprints = previous.imprints;
 const cautious = {...imprints, cautious: true};
 const syntax = {...cautious, syntax: true};
 const inflections = {...syntax, inflections: true};
-export const candidates = {inflections, syntax, cautious, imprints};
+const coherence = {...inflections, coherence: true};
+export const candidates = {coherence, inflections};
 
 // 仅复查完整语义单元。保留底层的分段、显式来源决策和实际前向次数。
 export function review(input, decision, audit) {
@@ -64,6 +65,19 @@ export function russian(part, sent, script, profile) {
     return !(grams > .39 && script(clean).signed > Math.sqrt(cyr));
 }
 
+// 复核正文自身的支持度。标题和人名的高覆盖不能抵消普通词的低覆盖。
+export function unsupported(part, lang, score, profile) {
+    if (lang === 'fr' && !/[êôâûî]/iu.test(part)) return false;
+    const lower = (part.match(/(?<!\p{L})\p{Ll}+/gu) ?? []).join(' ');
+    if (letters(lower) < 10) return false;
+    const words = score(lower);
+    if (lang === 'en') return words.lang === lang && words.coverage < .35;
+    if (words.lang !== lang || words.coverage >= .5) return false;
+    const text = body(part);
+    const line = score(text);
+    return line.lang === lang && line.coverage < .6 && profile(text, lang).grams < .75;
+}
+
 export function create(data, options) {
     const original = base(data, options);
     if (!options.cautious) return original;
@@ -76,6 +90,7 @@ export function create(data, options) {
         if (options.syntax && ((to === 'en' && sent) || (to === 'fr' && !sent)) &&
             sentence(part, score)) return to !== 'en';
         if (sent || (to !== 'en' && to !== 'fr')) return sent;
+        if (options.coherence && unsupported(part, to, score, profile)) return true;
         const text = body(part);
         if (to === 'en') {
             const mark = /[ʻʽ]/u.test(part);

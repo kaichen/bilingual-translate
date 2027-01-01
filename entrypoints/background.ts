@@ -9,15 +9,21 @@ import {CONTEXT_MENU_IDS} from "@/entrypoints/utils/constant";
 import {type BackgroundMessage, type TranslateRequest, type PageState} from "@/entrypoints/utils/messages";
 import { services } from './config/option';
 import { NetworkError } from './providers/network';
-import { providerOf, subtitleServiceOf, servicesType } from './providers/registry';
+import { localModelSettings, providerOf, subtitleServiceOf, servicesType } from './providers/registry';
 import { providerTask } from './providers/request';
 import { validateConfig } from './config/config-check';
 import type { TranslationResponse } from './utils/messages';
 
 import { chromeAI } from '@/entrypoints/providers/translate/chrome-builtin-ai';
+import { tinyTranslateHost } from '@/entrypoints/providers/tinytranslate/host';
 
 // 由浏览器提供的文档身份隔离请求。消息中的字段不能指定其他文档。
 const requests = new Map<string, AbortController>();
+
+function isExtensionPage(sender: chrome.runtime.MessageSender): boolean {
+    const origin = browser.runtime.getURL('');
+    return Boolean(origin && sender.url?.startsWith(origin));
+}
 
 function pageOrigin(sender: chrome.runtime.MessageSender) {
     if (sender.tab?.incognito || !sender.url) return;
@@ -56,13 +62,13 @@ async function translate(message: TranslateRequest, owner: string, site?: string
     if (requests.has(key)) return { success: false, error: '重复的翻译编号' };
     const controller = new AbortController();
     requests.set(key, controller);
-    const native = servicesType.isNativeAI(service);
+    const onDevice = servicesType.isOnDevice(service);
     const budget = typeof timeout === 'number' && timeout > 0 ? Math.min(timeout, 45_000) : 45_000;
-    // 原生执行器从推理开始计时。云端排队、网络请求、重试共享同一个截止时间。
-    const timer = native ? undefined : setTimeout(() => controller.abort(new DOMException('翻译请求超时', 'TimeoutError')), budget);
+    // 本机执行器从推理开始计时。云端排队、网络请求、重试共享同一个截止时间。
+    const timer = onDevice ? undefined : setTimeout(() => controller.abort(new DOMException('翻译请求超时', 'TimeoutError')), budget);
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
-        const task = providerTask(config, service, origin, owner, purpose, controller.signal, native ? timeout : budget, priority);
+        const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority);
         const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
             ? cache.ticket(site, buildKey(origin, { ...config, service })) : undefined;
         if (ticket) {
@@ -191,7 +197,7 @@ export default defineBackground({
                             Boolean(site && config.autoTranslateDomains.includes(site)));
                     }
                     case 'savePreferences': {
-                        if (!sender.url?.startsWith(browser.runtime.getURL(''))) throw new Error('设置只能由扩展页面修改');
+                        if (!isExtensionPage(sender)) throw new Error('设置只能由扩展页面修改');
                         const saved = await savePreferences(message.patch, message.expectedRoute);
                         await notifyPages().catch(() => {});
                         return { success: true, config: saved };
@@ -211,6 +217,23 @@ export default defineBackground({
                     case 'initializeChromeAI':
                         await chromeAI.initialize(message.settings);
                         return { success: true };
+                    case 'getLocalModelStatus': {
+                        if (isExtensionPage(sender)) {
+                            return await tinyTranslateHost.getStatus(message.settings);
+                        }
+                        const status = await tinyTranslateHost.getStatus(localModelSettings(config));
+                        return { availability: status.availability, message: status.message };
+                    }
+                    case 'initializeLocalModel': {
+                        if (!isExtensionPage(sender)) throw new Error('本地模型只能由扩展页面下载');
+                        await tinyTranslateHost.initialize(message.settings);
+                        return { success: true };
+                    }
+                    case 'clearLocalModelCache': {
+                        if (!isExtensionPage(sender)) throw new Error('本地模型缓存只能由扩展页面清除');
+                        await tinyTranslateHost.clearCache();
+                        return { success: true };
+                    }
                     case 'getTranslationState':
                         return { isTranslated: (await getPageState(message.tabId))?.active ?? false };
                     case 'pageStateChanged':

@@ -4,7 +4,7 @@
 
 ## 项目简介
 
-**bilingual translate** —— 开源浏览器双语翻译扩展。支持双语对照、全文翻译、悬停翻译、输入框翻译，支持微软、谷歌、Chrome 本地翻译、Chrome Gemma 4、自定义接口、DeepSeek、OpenRouter 七个翻译服务。
+**bilingual translate** —— 开源浏览器双语翻译扩展。支持双语对照、全文翻译、悬停翻译、输入框翻译，支持微软、谷歌、Chrome 本地翻译、TinyTranslate 本地翻译、Chrome Gemma 4、自定义接口、DeepSeek、OpenRouter 八个翻译服务。
 
 技术栈：**WXT 0.20** + **Preact 10** + **TypeScript**，浏览器扩展 Manifest V3，目标 Chrome / Edge。
 
@@ -38,8 +38,9 @@ entrypoints/
     youtube-subtitle.ts # YouTube 字幕翻译：json3 解析/去重 → translateText → 双语浮层 → 跟随原生 CC
     site-rules/        # 站点规则注册表：siteRules 单一真相源（index.ts 引擎 + 每站一文件）
   config/              # 配置域：config(响应式单例) · model(Config 类) · option(services/下拉) · config-check/check(校验)
+  offscreen/           # MV3 Offscreen Document + Dedicated Worker：承载 TinyTranslate 单线程 WASM 推理与模型下载
   translate/           # 翻译管线：translateApi(入口) · translateQueue(并发队列) · cache · cache-key
-  providers/           # 翻译服务：registry(元数据) · service(分发) · translate/(机翻) · llm/(大模型，含 template)
+  providers/           # 翻译服务：registry(元数据) · service(分发) · translate/(机翻) · tinytranslate/(本地 WASM 模型与宿主管线) · llm/(大模型，含 template)
   ui/                  # 页面注入 UI：tip(toast) · icon(spinner/失败提示)
   popup/               # 设置面板入口（App.tsx → Header/Main/Footer）
   utils/               # 横切残余：messages(消息契约) · common(throttle/语言检测/getCenterPoint) · constant · declare.d
@@ -64,7 +65,7 @@ styles/ + entrypoints/style.css   # 主题变量与译文样式
 ## 约定
 
 - **语言**：代码注释、commit、与用户交流统一用**中文**。
-- **服务能力判定**：一律走 `providers/registry.ts` 的 `servicesType`（`isAI`/`isUseToken`/`isUseModel`/`isUseProxy`）或 `providerOf(name).needs`，勿在业务里硬编码服务名。
+- **服务能力判定**：一律走 `providers/registry.ts` 的 `servicesType`（`isAI`/`isUseToken`/`isUseModel`/`isUseProxy`/`isNativeAI`/`isLocalModel`/`isOnDevice`）或 `providerOf(name).needs`，勿在业务里硬编码服务名。
 - **消息模板**：AI 服务的请求体集中在 `providers/llm/template.ts`，复用 `commonMsgTemplate` 等。
 - **样式 class 前缀**：注入页面的元素用 `bilingual-translate-*` / `bilingual-display-*` / `bt-*`，避免污染宿主页面。
 - **已翻译标记**：用 `data-bt-translated` / `data-bt-node-id` 属性追踪，便于 `restoreOriginalContent` 还原。
@@ -72,7 +73,7 @@ styles/ + entrypoints/style.css   # 主题变量与译文样式
 
 ## 添加一个新翻译服务
 
-1. `providers/registry.ts`：在 `PROVIDERS` 加一条记录 —— `name`（用 `services` 里的键）、`kind`（machine/ai）、`url?`（静态翻译 endpoint，动态拼接/无 fetch 的留空）、`models?`、`needs`（能力词表：token/model/proxy/customUrl/nativeAI）。`servicesType`/`urls`/`models` 由此自动派生。
+1. `providers/registry.ts`：在 `PROVIDERS` 加一条记录 —— `name`（用 `services` 里的键）、`kind`（machine/ai）、`url?`（静态翻译 endpoint，动态拼接/无 fetch 的留空）、`models?`、`needs`（能力词表：token/model/proxy/customUrl/nativeAI/localModel）。`servicesType`/`urls`/`models` 由此自动派生。
 2. `config/option.ts`：在 `services` 加键；在 `options.services` 加下拉项（展示顺序/分组/label 手写）。
 3. AI 大模型服务：在 `providers/llm/chat.ts` 的 `chatServices` 加一项 —— 缺省即 OpenAI 兼容，差异用 `onRequest`/`onResponse` 钩子表达（见 `CONTEXT.md` 的 chat-completion adapter）。机器翻译风格的，才新建独立 `providers/<translate|llm>/<name>.ts` 实现 `async function(message) => string`。
 4. `providers/service.ts`：独立文件需在分发表注册（`chatServices` 已自动并入）。

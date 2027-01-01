@@ -1,5 +1,6 @@
 // 使用临时 Chrome 配置，页面和网络响应全部使用本地样本，运行前先构建 MV3。
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
@@ -12,8 +13,8 @@ context.setDefaultTimeout(8000);
 const errors = [];
 context.on('page', page => page.on('pageerror', error => errors.push(error.message)));
 
-async function until(condition, description) {
-    const end = Date.now() + 8000;
+async function until(condition, description, timeoutMs = 8000) {
+    const end = Date.now() + timeoutMs;
     while (!await condition()) {
         if (Date.now() >= end) throw new Error('等待超时，' + description);
         await delay(20);
@@ -228,8 +229,161 @@ try {
     await save({ youtubeSubtitle: false });
     await until(async () => (await substack.state()).subtitles === 'off', '关闭 Substack 字幕');
     assert.equal(await substack.page.locator('#fl-youtube-subtitle').count(), 0);
-    assert.deepEqual(errors, []);
+    await substack.page.close();
     console.log('✓ Substack 可见字幕更新、原生轨道切入与关闭清理');
+
+    // TinyTranslate 真实 Chrome MV3 Offscreen + Worker + WASM 离线全链路回归测试
+    const explicitModelsDir = process.env.TINYTRANSLATE_MODELS_DIR?.trim();
+    const requireModels = Boolean(explicitModelsDir) || process.env.REQUIRE_TINYTRANSLATE_MODELS === '1';
+    const skipModels = !requireModels && process.env.TINYTRANSLATE_SKIP_MODELS === '1';
+    const modelsDir = explicitModelsDir || '/tmp/tinytranslate-inspect/models';
+    const requiredModelFiles = [
+        'core.ttpack.gz',
+        'en.ttpack.gz',
+        'en_in.ttpack.gz',
+        'zh.ttpack.gz',
+        'zh_out.ttpack.gz',
+    ];
+    let missingModelFile = null;
+    if (!skipModels) {
+        for (const file of requiredModelFiles) {
+            try {
+                await fs.access(path.join(modelsDir, file));
+            } catch {
+                missingModelFile = path.join(modelsDir, file);
+                break;
+            }
+        }
+    }
+    if (missingModelFile && requireModels) {
+        throw new Error(`缺少 TinyTranslate 本地离线模型样本：${missingModelFile}（可通过 TINYTRANSLATE_MODELS_DIR 指定）`);
+    }
+    const runFullTinyTranslateWasm = !skipModels && !missingModelFile;
+
+    await save({
+        service: 'tinytranslate',
+        sourceLanguages: ['en'],
+        to: 'zh-Hans',
+        useCache: false,
+        display: 0,
+    });
+    await settings.goto(base + 'options.html#service');
+    const downloadBtn = settings.getByRole('button', { name: '下载模型' });
+    await downloadBtn.waitFor({ timeout: 15_000 });
+    const testBtn = settings.getByRole('button', { name: '测试翻译' });
+    assert.equal(await testBtn.isDisabled(), true, '模型未就绪时应禁用测试翻译按钮');
+
+    const localStatus = () => settings.evaluate(() =>
+        chrome.runtime.sendMessage({ type: 'getLocalModelStatus', settings: { sources: ['en'], to: 'zh-Hans' } }));
+    assert.equal((await localStatus()).availability, 'downloadable');
+
+    if (!runFullTinyTranslateWasm) {
+        assert.deepEqual(errors, []);
+        console.log('✓ TinyTranslate 设置页未就绪状态与测试按钮禁用校验');
+        console.log('ℹ 跳过 TinyTranslate 完整 WASM 权重回归（未找到本地模型目录，可设置 TINYTRANSLATE_MODELS_DIR 启用）');
+    } else {
+        const modelRequests = [];
+        const serveLocalModel = async (rawUrl) => {
+            const url = new URL(rawUrl);
+            const file = path.basename(url.pathname);
+            modelRequests.push(file);
+            const fullPath = path.join(modelsDir, file);
+            try {
+                const body = await fs.readFile(fullPath);
+                return { ok: true, body };
+            } catch {
+                return { ok: false, body: Buffer.from('Not Found') };
+            }
+        };
+        await context.route('https://dkaraush.github.io/tinytranslate/models/**', async route => {
+            const res = await serveLocalModel(route.request().url());
+            await route.fulfill({
+                status: res.ok ? 200 : 404,
+                contentType: res.ok ? 'application/gzip' : 'text/plain',
+                headers: {
+                    'content-length': String(res.body.byteLength),
+                    'access-control-allow-origin': '*',
+                },
+                body: res.body,
+            });
+        });
+        // MV3 Offscreen Document 不在 Playwright 页面路由范围内，通过浏览器级 CDP Fetch 拦截保证 100% 离线提供本地 .ttpack.gz。
+        await protocol.send('Fetch.enable', {
+            patterns: [{ urlPattern: 'https://dkaraush.github.io/tinytranslate/models/*', requestStage: 'Request' }],
+        });
+        protocol.on('Fetch.requestPaused', async ({ requestId, request }) => {
+            try {
+                const res = await serveLocalModel(request.url);
+                await protocol.send('Fetch.fulfillRequest', {
+                    requestId,
+                    responseCode: res.ok ? 200 : 404,
+                    responseHeaders: [
+                        { name: 'content-type', value: res.ok ? 'application/gzip' : 'text/plain' },
+                        { name: 'content-length', value: String(res.body.byteLength) },
+                        { name: 'access-control-allow-origin', value: '*' },
+                    ],
+                    body: res.body.toString('base64'),
+                });
+            } catch (error) {
+                errors.push(`CDP Fetch 拦截失败: ${error instanceof Error ? error.message : String(error)}`);
+                await protocol.send('Fetch.failRequest', { requestId, errorReason: 'Failed' }).catch(() => {});
+            }
+        });
+
+        await downloadBtn.click();
+        await until(async () => (await localStatus()).availability === 'available', 'TinyTranslate 模型下载并写入 IDB', 45_000);
+        const readyStatus = await localStatus();
+        assert.equal(readyStatus.availability, 'available');
+        assert.ok((readyStatus.cachedBytes ?? 0) > 40_000_000, 'IDB 缓存体积应大于 40 MB');
+        assert.ok(readyStatus.cachedLanguages?.includes('en') && readyStatus.cachedLanguages?.includes('zh'));
+        assert.deepEqual([...modelRequests].sort(), [...requiredModelFiles].sort());
+        const clearBtn = settings.getByRole('button', { name: '清除本地模型缓存' });
+        await clearBtn.waitFor({ timeout: 10_000 });
+        await until(async () => !(await testBtn.isDisabled()), '模型就绪后启用测试翻译按钮');
+
+        await context.route('https://tinytranslate.test/**', route => route.fulfill({
+            contentType: 'text/html; charset=utf-8',
+            body: '<article><p>Read <a href="#local-guide" data-id="ref">the official guide</a> before starting your journey.</p></article>',
+        }));
+        const ttTab = await openTab('https://tinytranslate.test/article');
+        const ttPage = ttTab.page;
+        await ttPage.evaluate(() => {
+            window.ttLink = document.querySelector('a');
+            window.ttClicked = false;
+            window.ttLink.addEventListener('click', e => {
+                e.preventDefault();
+                window.ttClicked = true;
+            });
+        });
+
+        await ttTab.command('fullPage');
+        await ttPage.waitForSelector('p[data-bt-single]', { timeout: 45_000 });
+        const translatedParagraph = await ttPage.locator('p').textContent();
+        const translatedLinkText = await ttPage.locator('a').textContent();
+        assert.match(translatedParagraph ?? '', /[\u4e00-\u9fff]/, `应产出真实中文译文，实际：${translatedParagraph}`);
+        assert.doesNotMatch(translatedParagraph ?? '', /<\/?[a-z][^>]*>|⟦|⟧/i, `不应泄漏 HTML 标签或占位符，实际：${translatedParagraph}`);
+        assert.ok((translatedLinkText ?? '').trim().length > 0, '内联链接文本不应为空');
+        await ttPage.locator('a').click();
+        assert.equal(await ttPage.evaluate(() => window.ttClicked && document.querySelector('a') === window.ttLink), true, '内联 <a> 节点身份与点击事件应保留');
+        assert.equal(modelRequests.length, requiredModelFiles.length, '翻译期应离线复用 IDB 缓存，不重复下载模型');
+
+        await ttTab.command('restore');
+        assert.equal(await ttPage.locator('p').textContent(), 'Read the official guide before starting your journey.');
+        assert.equal(await ttPage.locator('a').textContent(), 'the official guide');
+        assert.equal(await ttPage.evaluate(() => document.querySelector('a') === window.ttLink), true);
+        await ttPage.close();
+
+        settings.once('dialog', dialog => dialog.accept());
+        await clearBtn.click();
+        await until(async () => (await localStatus()).availability === 'downloadable', '清除本地模型缓存后回退未就绪', 15_000);
+        const clearedStatus = await localStatus();
+        assert.equal(clearedStatus.cachedBytes ?? 0, 0);
+        await downloadBtn.waitFor({ timeout: 10_000 });
+        await protocol.send('Fetch.disable').catch(() => {});
+
+        assert.deepEqual(errors, []);
+        console.log(`✓ TinyTranslate 真实 Chrome Offscreen+Worker+WASM 下载、离线翻译（${translatedParagraph}）、内联保留还原与清缓存`);
+    }
 } finally {
     await context.close();
 }

@@ -4,7 +4,7 @@
 
 ## 翻译服务（Provider）
 
-一个可被选用的翻译来源——机器翻译引擎或 AI 大模型（deepseek、microsoft、google…）。名字常量集中在 `config/option.ts` 的 `services`。当前保留微软、谷歌、Chrome 本地翻译、Chrome Gemma 4、自定义接口、DeepSeek、OpenRouter。
+一个可被选用的翻译来源——机器翻译引擎或 AI 大模型（deepseek、microsoft、google…）。名字常量集中在 `config/option.ts` 的 `services`。当前保留微软、谷歌、Chrome 本地翻译、TinyTranslate 本地翻译、Chrome Gemma 4、自定义接口、DeepSeek、OpenRouter 八个翻译服务。
 
 ## Provider 注册表（Provider Registry / PROVIDERS）
 
@@ -22,9 +22,9 @@
 
 一个 Provider 需要哪些配置字段，用 `needs` 数组声明，取代过去散落的 5 个 `servicesType` Set 与一批硬编码服务名谓词：
 
-`token · model · proxy · customUrl · nativeAI`
+`token · model · proxy · customUrl · nativeAI · localModel`
 
-服务设置根据 `needs` 决定显示哪些输入框。业务逻辑使用注册表提供的能力判断。
+服务设置根据 `needs` 决定显示哪些输入框。业务逻辑使用注册表提供的能力判断（其中 `isOnDevice` 统一涵盖 `nativeAI` 与 `localModel`）。
 
 `Config` 构造函数统一加载持久化与导入配置，忽略已移除服务的字段和映射；已移除的服务选择回到默认服务。
 
@@ -46,7 +46,7 @@
 
 ## 视频字幕服务
 
-`providers/registry.ts` 的 `subtitleServiceOf` 允许微软、谷歌和 Chrome 本地翻译处理字幕。选择云端大模型或 Chrome Gemma 4 时，字幕使用微软翻译。
+`providers/registry.ts` 的 `subtitleServiceOf` 允许微软、谷歌、Chrome 本地翻译和 TinyTranslate 本地翻译处理字幕。选择云端大模型或 Chrome Gemma 4 时，字幕使用微软翻译。
 
 `youtube-timedtext-hook.content.ts` 在页面主世界捕获字幕响应。`main/subtitles/bridge.ts` 只传递轨道标识和正文，接收端检查消息来源、地址和视频 ID。`main/youtube-subtitle.ts` 管理 YouTube 按钮和播放器事件，`main/subtitles/substack.ts` 按原生轨道、WebVTT、转录面板和可见字幕选择来源。
 
@@ -54,7 +54,7 @@
 
 ## 服务分发
 
-`providers/service.ts` 将服务名绑定到翻译函数。`providers/llm/chat.ts` 复用 OpenAI 兼容请求，对各服务定制请求头和温度。`providers/llm/template.ts` 用回调插入原文和目标语言。Chat 批次使用 `[[n]]` 分段。微软、谷歌和 Chrome 内置服务各自实现协议。
+`providers/service.ts` 将服务名绑定到翻译函数。`providers/llm/chat.ts` 复用 OpenAI 兼容请求，对各服务定制请求头和温度。`providers/llm/template.ts` 用回调插入原文和目标语言。Chat 批次使用 `[[n]]` 分段。微软、谷歌、Chrome 内置服务和 TinyTranslate 各自实现协议。
 
 ## 正文和站点规则
 
@@ -87,3 +87,13 @@ Gemma 4 模型由 Chrome 的实验配置和组件分发管理，扩展不传模�
 大模型会话必须带 `samplingMode: 'most-predictable'`，否则 Chrome 154 的 Gemma 4 直接返回 unavailable。页面一次放行最多 8 个大模型请求，后台把排队中同配置的短段落用 `[[n]]` 标记合并成一次推理（`translateBatchWithPrompt`）；标记缺失或重复时逐段重译。短文本按每字符 2 个 token 粗估，不调用 `measureContextUsage`。
 
 原生翻译请求携带配置快照、requestId 和推理超时；后台通过 AbortSignal 处理超时，`cancelTranslation` 按发送文档隔离取消。确定性的模型/语言状态不会走网络重试。缓存包含引擎、原文语言列表和 Prompt 模板版本，防止读到旧原生译文。
+
+## TinyTranslate 本地离线翻译
+
+`providers/translate/tinytranslate.ts` 与 `providers/tinytranslate/*` 提供基于开源单线程 Rust WASM（`public/wasm/tinytranslate{-relaxed,,-scalar}.wasm`）的本机离线神经机器翻译，通过 `localModel` 能力词表接入注册表、设置页和后台路由。
+
+推理运行在 MV3 Offscreen Document（`entrypoints/offscreen/index.html`、`main.ts`）托管的专用 Worker（`entrypoints/offscreen/worker.ts`）中，后台 `tinyTranslateHost` 通过长连接 Port（`tinytranslate-offscreen`）串行调度、传递取消信号并在空闲 60 秒后自动释放。运行时按 `WebAssembly.validate` 自动优选 `relaxed` → `simd` → `scalar`。
+
+模型权重不打入扩展安装包，仅由设置页显式发起 `initializeLocalModel` 从 `https://dkaraush.github.io/tinytranslate/models/` 按需下载 `.ttpack.gz`，经 `DecompressionStream('gzip')` 解压并校验前 8 字节魔数 `TTPACK03` 后存入独立 IndexedDB（`bilingual-translate-models`）。翻译期绝不静默下载；`getLocalModelStatus` 与 `clearLocalModelCache` 直接在后台侧读写模型库，其中下载与清除仅限扩展自身页面调用。
+
+由于引擎不内置源语检测，后台 `lang.ts` 复用 `detectTextLanguage` 并在短文本无确定结果时用文字种类兜底，覆盖 82 语白名单与繁简地区 `ctrlMask`；`markup.ts` 将扁平 `⟦n⟧…⟦/n⟧` 桥接为引擎原生 `is_html` 锚点槽位并在嵌套、超 16 槽或含 `<`/`>` 时自动降级按段纯文本翻译，确保零 HTML 泄漏。缓存键通过 `TINYTRANSLATE_CACHE_VERSION`（`ttpack03-v1`）与模型格式绑定。

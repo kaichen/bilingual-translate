@@ -5,6 +5,7 @@ vi.mock('@/entrypoints/config/store', async () => {
     return { config: new Config({ service: 'chromeGemma', sourceLanguages: ['en'] }), configAvailable: true, configReady: Promise.resolve() };
 });
 import { chromeAI } from '../entrypoints/providers/translate/chrome-builtin-ai';
+import { tinyTranslateHost } from '../entrypoints/providers/tinytranslate/host';
 import { config } from '../entrypoints/config/store';
 import { _service } from '../entrypoints/providers/service';
 
@@ -113,5 +114,76 @@ describe('Chrome 后台消息', () => {
         } finally {
             config.inputBoxTranslationTrigger = 'disabled';
         }
+    });
+
+    it('仅扩展页面可触发本地模型下载与缓存清除，网页只能查询当前配置的就绪状态', async () => {
+        await setup();
+        const webSender = { ...sender(), url: 'https://docs.test/article' } as chrome.runtime.MessageSender;
+        const optionsSender = { ...sender(), url: 'chrome-extension://test/options.html' } as chrome.runtime.MessageSender;
+
+        const initSpy = vi.spyOn(tinyTranslateHost, 'initialize').mockResolvedValue();
+        const clearSpy = vi.spyOn(tinyTranslateHost, 'clearCache').mockResolvedValue();
+        const statusSpy = vi.spyOn(tinyTranslateHost, 'getStatus').mockResolvedValue({
+            availability: 'available',
+            message: '本地模型已就绪',
+            cachedBytes: 52_000_000,
+            cachedLanguages: ['en', 'zh'],
+        });
+
+        expect(await handler({ type: 'initializeLocalModel', settings: { sources: ['en'], to: 'zh-Hans' } }, webSender))
+            .toMatchObject({ success: false, error: '本地模型只能由扩展页面下载' });
+        expect(await handler({ type: 'clearLocalModelCache' }, webSender))
+            .toMatchObject({ success: false, error: '本地模型缓存只能由扩展页面清除' });
+        expect(initSpy).not.toHaveBeenCalled();
+        expect(clearSpy).not.toHaveBeenCalled();
+
+        // 网页查询时忽略其伪造的 settings，并隐藏本地缓存体积与语言清单
+        config.sourceLanguages = ['en'];
+        config.to = 'zh-Hans';
+        const webStatus = await handler({ type: 'getLocalModelStatus', settings: { sources: ['fr'], to: 'de' } }, webSender);
+        expect(webStatus).toEqual({ availability: 'available', message: '本地模型已就绪' });
+        expect(statusSpy).toHaveBeenLastCalledWith({ sources: ['en'], to: 'zh-Hans' });
+
+        // 扩展设置页允许下载、清理与读取完整进度/缓存详情
+        statusSpy.mockResolvedValueOnce({
+            availability: 'downloading',
+            progress: 42,
+            message: '正在下载 core.ttpack（1/5）…',
+            detail: '10.0 MiB / 24.2 MiB',
+        });
+        const downloadingStatus = await handler({ type: 'getLocalModelStatus', settings: { sources: ['en'], to: 'zh-Hans' } }, optionsSender);
+        expect(downloadingStatus).toMatchObject({ availability: 'downloading', progress: 42, detail: '10.0 MiB / 24.2 MiB' });
+
+        const extStatus = await handler({ type: 'getLocalModelStatus', settings: { sources: ['ja'], to: 'zh-Hans' } }, optionsSender);
+        expect(extStatus).toMatchObject({ availability: 'available', cachedBytes: 52_000_000, cachedLanguages: ['en', 'zh'] });
+        expect(statusSpy).toHaveBeenLastCalledWith({ sources: ['ja'], to: 'zh-Hans' });
+
+        expect(await handler({ type: 'initializeLocalModel', settings: { sources: ['en'], to: 'zh-Hans' } }, optionsSender))
+            .toEqual({ success: true });
+        expect(initSpy).toHaveBeenCalledWith({ sources: ['en'], to: 'zh-Hans' });
+
+        expect(await handler({ type: 'clearLocalModelCache' }, optionsSender)).toEqual({ success: true });
+        expect(clearSpy).toHaveBeenCalledOnce();
+    });
+
+    it('TinyTranslate 翻译请求按本机模式路由到 tinyTranslateHost，不触发云端外层超时定时器', async () => {
+        await setup();
+        config.service = 'tinytranslate';
+        config.sourceLanguages = ['en'];
+        config.to = 'zh-Hans';
+        const translateSpy = vi.spyOn(tinyTranslateHost, 'translate').mockResolvedValue('你好世界');
+
+        const result = await handler(
+            { ...request, service: 'tinytranslate', origin: 'Hello world', timeout: 12_000 },
+            sender(),
+        );
+        expect(result).toEqual({ success: true, result: '你好世界' });
+        expect(translateSpy).toHaveBeenCalledOnce();
+        expect(translateSpy.mock.calls[0][0]).toMatchObject({
+            origin: 'Hello world',
+            purpose: 'page',
+            timeout: 12_000,
+            route: { service: 'tinytranslate', sources: ['en'], to: 'zh-Hans' },
+        });
     });
 });

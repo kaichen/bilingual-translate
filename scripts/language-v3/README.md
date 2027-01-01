@@ -45,3 +45,9 @@ agent-python -B -m unittest discover -s scripts/language-v3 -v
 接着运行 `agent-python -B scripts/language-v3/media.py --fetch`。从 [Kdenlive](https://download.kde.org/Attic/release-service/24.12.3/src/) 单独保留 2,064 组、19,037 条开放诊断样本。用 [Totem](https://download.gnome.org/sources/totem/43/)、[Rhythmbox](https://download.gnome.org/sources/rhythmbox/3.4/)、[Pitivi](https://download.gnome.org/sources/pitivi/2023/)、[Brasero](https://download.gnome.org/sources/brasero/3.12/) 本地化贡献者的消息训练。按[固定版本](media.json)提取译文，排除重复的文本和原文组后得到 1,535 组、13,923 条。四个新增分区都由 `test_training.py` 检查。
 
 用 `validation.mjs` 的 `editor()` 生成固定偏好。B0 漏译 207/10,467，同语多送 1,637/4,584，范围外送译 3,018/3,986。v2 相应为 12、572、78。
+
+## 聚合词频
+
+`mise exec -- python -B scripts/language-v3/frequency.py --fetch` 从 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) 的 wheel 提取十种语言的字母词条和频率档。固定 Python 3.12、msgpack 1.1.2，也可使用 pip 内附的解码器。只读取数据，先检验原包摘要。复现时可把相同摘要的包放在 `.agents/out/language-v3/raw/wordfreq.whl`。这份外部词频没有句子、分区或任务标签。取词与统计只依赖固定词频档和训练数据。聚合来源可能包含同一词条或同源网页，不能由此推断网页级独立性。
+
+引用 [Robyn Speer, 2022, wordfreq](https://doi.org/10.5281/zenodo.7199437)。数据按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。感谢 [Google Books Ngram Viewer](https://books.google.com/ngrams)、Leeds Internet Corpus、Wikipedia、ParaCrawl、[OpenSubtitles](https://www.opensubtitles.org/) 和 Marc Brysbaert 等人提供的[免费 SUBTLEX 数据](http://crr.ugent.be/programs-data/subtitle-frequencies)。详见[上游来源与条款](https://github.com/rspeer/wordfreq#license-and-credits)。本仓库不分发词表、原始语料或模型文件。

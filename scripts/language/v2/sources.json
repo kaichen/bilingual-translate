@@ -1,0 +1,22 @@
+{
+  "gtk.tar.xz": {
+    "url": "https://download.gnome.org/sources/gtk/4.16/gtk-4.16.13.tar.xz",
+    "sha256": "ddf3d9e12b848139a945d191d5ca56b78d0647f53b55b8bca5f9902b61624498"
+  },
+  "vlc.tar.xz": {
+    "url": "https://download.videolan.org/pub/videolan/vlc/3.0.21/vlc-3.0.21.tar.xz",
+    "sha256": "24dbbe1d7dfaeea0994d5def0bbde200177347136dbfe573f5b6a4cee25afbb0"
+  },
+  "xnli.zip": {
+    "url": "https://dl.fbaipublicfiles.com/XNLI/XNLI-1.0.zip",
+    "sha256": "4ba1d5e1afdb7161f0f23c66dc787802ccfa8a25a3ddd3b165a35e50df346ab1"
+  },
+  "wiki-test.parquet": {
+    "url": "https://huggingface.co/datasets/MartinThoma/wili_2018/resolve/12c3a519f58673e4051a5d9db51c1fcd94a94c75/WiLI-2018%20dataset/test-00000-of-00001.parquet",
+    "sha256": "4a1b582dbc8fc71d6baabc9574835d4a5d925b21f9ab2fcea49c7c4e86acc0df"
+  },
+  "wiki-train.parquet": {
+    "url": "https://huggingface.co/datasets/MartinThoma/wili_2018/resolve/12c3a519f58673e4051a5d9db51c1fcd94a94c75/WiLI-2018%20dataset/train-00000-of-00001.parquet",
+    "sha256": "816e63cff8d7d3da5d9a2aaab68527f9d28e9efd22dab45ca0a9b9517c52ecea"
+  }
+}

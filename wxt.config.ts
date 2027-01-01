@@ -39,7 +39,11 @@ export default defineConfig({
                 48: 'icon/48.png',
             },
         },
-        permissions: ['storage', 'contextMenus'],
+        permissions: ['storage', 'contextMenus', 'offscreen'],
+        host_permissions: ['https://dkaraush.github.io/tinytranslate/models/*'],
+        content_security_policy: {
+            extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
+        },
     },
 
 });

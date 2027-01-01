@@ -1,0 +1,70 @@
+{
+  "j/prose": {
+    "size": 5030,
+    "groups": 195,
+    "languages": 10,
+    "sha256": "179071722637c5f0ae114e385338cac7f8bf66475d507bef055d6d221d3ad875"
+  },
+  "j/ui": {
+    "size": 4139,
+    "groups": 379,
+    "languages": 11,
+    "sha256": "46a668b1e2a69ee8d6276bc5da360d25e4da6803f6418ec99f7cf5de103b4dc8"
+  },
+  "j/unknown": {
+    "size": 9402,
+    "groups": 9402,
+    "languages": 80,
+    "sha256": "8d9163bbb3a1d7d1c1f328512e67d5da848e819ca118ded65f5b764ad88c7671",
+    "neighbors": [
+      1853,
+      1107,
+      6442
+    ]
+  },
+  "j/wiki": {
+    "size": 8701,
+    "groups": 8701,
+    "languages": 11,
+    "sha256": "b52197624248d8cf0760f596c3d0067ab212bd6c7e2eff30bc1d90e00e3d8af3",
+    "neighbors": [
+      350,
+      741,
+      7610
+    ]
+  },
+  "k/prose": {
+    "size": 4970,
+    "groups": 202,
+    "languages": 10,
+    "sha256": "40ee05492b12cd68aa8d937865664d6efb4d2164232b4fb97a285c24ae0f8486"
+  },
+  "k/ui": {
+    "size": 6503,
+    "groups": 615,
+    "languages": 11,
+    "sha256": "81034be428bc238091328669ffbbf5e5425ea1a8cf296a26949a8e1eb513f53c"
+  },
+  "k/unknown": {
+    "size": 9676,
+    "groups": 9676,
+    "languages": 81,
+    "sha256": "00f0410c75542cadfeeb34b6c9bfb94fc670f82e7faed9e97671b623504d447d",
+    "neighbors": [
+      2703,
+      1067,
+      5906
+    ]
+  },
+  "k/wiki": {
+    "size": 8855,
+    "groups": 8855,
+    "languages": 11,
+    "sha256": "ec1ba4d830a10a0808431299ac692794abed7cd56f72eafed19681f18883d999",
+    "neighbors": [
+      479,
+      901,
+      7475
+    ]
+  }
+}

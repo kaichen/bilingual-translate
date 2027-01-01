@@ -62,3 +62,16 @@ agent-python -B -m unittest discover -s scripts/language-v4 -v
 `labels` 在原有字系判断缺乏证据、至少有两个本地字母时，去掉至多四个拉丁词再复核。冒号开头的短标签可带较长的产品名。只变更判断输入。原文和区间不变。`formulas` 额外保护大写点分标识符、罗马序号、句末快捷键和算式。仅在没有 DOM 区间和语言提示时应用。
 
 以 glyph6 为对照，labels 将 LibreOffice 的漏译/多送/范围外从 247/331/246 降至 236/299/246，formulas 进一步降至 225/277/241。同语多送为 0.912%。两者在 darktable 均为 62/61/67，多送 1.294%。Kdenlive 从 26/24/27 变为 27/22/26。正文少 1 次漏译和 1 次范围外，固定回归 320/320。flat 多漏 3 次、少多送 3 次，整例正确数不变。
+
+## 验证与计分
+
+```sh
+mise exec -- pnpm exec node --test scripts/language-v4/*.test.mjs
+mise exec -- pnpm exec node scripts/language-v4/compare.mjs sparse glyph4 glyph6 labels formulas
+mise exec -- pnpm exec node scripts/language-v4/experiment.mjs select d
+mise exec -- pnpm exec node scripts/language-v4/experiment.mjs verify d
+```
+
+开放比较会重放主组、flat、旧开发集和五个补充界面。相同输入计算现有生产 B0、C 轮 regional 和所有选定的候选。首批五个候选的主组与固定回归均合格。六个界面组中，前三个候选分别有两组未过，后两个各有一组未过。按等权整例正确率，formulas 为 99.400%，labels 为 99.395%。
+
+正式选型固定全部候选。先提交对应 `freeze-d.json`，再单独执行 `mise exec -- pnpm exec node scripts/language-v4/experiment.mjs final d`。评分前重放所有开发输入，核对之前的冻结结果，独占创建本地锁。汇总文件在 `.agents/out/language-v4/holdout-d.json`。完成核验后按原字节复制成 `result-d.json` 并提交。随后将参数换成 `e`。只能在对应冻结提交复建当时的选型记录，不得删除结果和锁或重放已评分输入。

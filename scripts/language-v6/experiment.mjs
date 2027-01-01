@@ -17,7 +17,7 @@ import { open } from '../language-v4/banks.mjs';
 import { manifest as previous } from '../language-v5/experiment.mjs';
 import { pressureSets } from '../language-v5/banks.mjs';
 import { blind, root } from './banks.mjs';
-import { candidates, create, resources } from './pipeline.mjs';
+import { finalists as candidates, create, resources } from './pipeline.mjs';
 import { rank, select } from '../language-v5/rank.mjs';
 
 const dir = 'scripts/language-v6/';

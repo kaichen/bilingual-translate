@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { authorList, publication } from './pipeline.mjs';
+import { authorList, edition, formatting, publication } from './pipeline.mjs';
 
 test('纯专名和作者缩写不构成普通正文，少量关键语法词可保留原判', () => {
     const names = 'Abbott, A. Burke, B. Grant, G. The Northern Waterways. London.';
@@ -9,6 +9,25 @@ test('纯专名和作者缩写不构成普通正文，少量关键语法词可�
     assert.equal(authorList(names + ' dans Paris', 'fr'), false);
     assert.equal(authorList('Oxford University Press, New York, London, Edinburgh', 'en'), false);
     assert.equal(authorList('Abbott, A. wrote about rivers and mountains.', 'en'), false);
+});
+
+test('表格的英语格式属性只有在重复且占主导时才触发复核', () => {
+    const field = '| text-align="right" | 15 || width=wide |';
+    assert.equal(formatting(field + ' Juli'), true);
+    assert.equal(formatting('| width=wide | Juli'), false);
+    assert.equal(formatting(field + ' The leaves begin to turn red and yellow at the end of every summer.'), false);
+    assert.equal(formatting('A | B | C | D = E'), false);
+});
+
+test('引用的语言需要年份和编者证据，或可辨认的东亚题名标记', () => {
+    const title = 'Catalogue of Old Bridges and Stone Buildings in the Northern Coastal Region';
+    assert.equal(edition(title + ', éd. par Pierre et Marie, 2004.'), 'fr');
+    assert.equal(edition(title + ', éd. par Pierre et Marie.'), undefined);
+    assert.equal(edition(title + ', éd. Robert, 2004.'), undefined);
+    assert.equal(edition('Wilson、Smith『' + title + '』'), 'ja');
+    assert.equal(edition('目录：“' + title + '”'), 'zh-Hans');
+    assert.equal(edition('This volume was edited by Wilson、Smith『' + title + '』'), undefined);
+    assert.equal(edition('The catalogue of old books: 『' + title + '』'), undefined);
 });
 
 const monograph = 'История железных дорог и развитие промышленности на севере России';

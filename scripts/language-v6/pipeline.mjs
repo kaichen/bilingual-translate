@@ -1,6 +1,6 @@
 import { candidates as previous, create as base, review } from '../language-v5/pipeline.mjs';
 import { classify } from '../language-v4/nonlatin.mjs';
-import { body, letters } from '../language-v3/evidence.mjs';
+import { body, letters, scripts } from '../language-v3/evidence.mjs';
 
 export { resources } from '../language-v5/pipeline.mjs';
 
@@ -8,7 +8,10 @@ const connective = previous.connective;
 const structure = {...connective, structure: true};
 const typography = {...structure, typography: true};
 const authors = {...typography, authors: true};
-export const candidates = {authors, typography, structure, connective};
+const fields = {...authors, fields: true};
+const editions = {...fields, editions: true};
+export const finalists = {editions, fields, authors};
+export const candidates = {...finalists, typography, structure, connective};
 
 const grammar = {
     en: /\b(?:the|that|which|were|was|are|is|has|have|had|their|they|with|from|this|when|who|his|her|its|into|during|after|before)\b/u,
@@ -23,6 +26,25 @@ export function authorList(text, to) {
     const caps = tokens.filter(word => /^\p{Lu}/u.test(word)).length;
     if (caps * 4 <= tokens.length * 3) return false;
     return !tokens.some(word => grammar[to].test(word));
+}
+
+// 表格属性常反复使用英语键名。至少两处赋值且占三分之一字母时，不能据此跳过整行。
+export function formatting(text) {
+    if (!text.includes('|') || !text.includes('=')) return false;
+    const fields = text.match(/\|\s*[a-z][\w.-]*\s*=\s*(?:[a-z0-9_.-]+|"[^"]{0,64}"|'[^']{0,64}')(?=[\s|]|$)/giu);
+    return !!fields && fields.length >= 2 && 3 * letters(fields.join('')) >= letters(text);
+}
+
+// 复核跨语言题名的编排。正文里的完整英语句子优先于书名或版次。
+export function edition(text) {
+    if (!/[éÉ『：]/u.test(text) ||
+        /\b(?:was|is|are|were|they|have|this|that|which|whose|our|been|will|would|has|should|can|could)\b/iu.test(text)) return;
+    if (/(?<!\p{L})[Éé]ds?\./u.test(text) && /\b(?:1[5-9]|20)\d\d\b/u.test(text) &&
+        /(?<!\p{L})(?:les|des|une|de la|et(?! al\b)|par|du|traduit|préface)(?!\p{L})/u.test(text)) return 'fr';
+    const ja = /『[^』]+』/u.test(text) && /[・、]/u.test(text);
+    if (!ja && !/^\s*\p{Script=Han}{2,6}：[“「『《]/u.test(text)) return;
+    const part = body(text);
+    if (scripts(part).lat > .75 * letters(part)) return ja ? 'ja' : 'zh-Hans';
 }
 
 // 书目可能直接沿用别的语种的题名。年号、期刊分隔符或页码与出版格式需共同出现。
@@ -50,12 +72,19 @@ export function create(data, options) {
     if (!options.structure) return original;
     const script = classify(data.sparse);
     function audit(text, to, sent) {
-        if (to !== 'ru') return sent || authorList(text, to);
-        return publication(text, sent, script, options.typography);
+        if (to === 'ru') return publication(text, sent, script, options.typography);
+        if (!sent && options.fields && to === 'en' && formatting(text)) return true;
+        if (options.editions) {
+            const lang = edition(text);
+            if (lang && (lang === to || to === 'en')) return lang !== to;
+        }
+        return sent || (Object.hasOwn(grammar, to) && authorList(text, to));
     }
     return {predict(input) {
         const result = original.predict(input);
-        if (input.to === 'ru' || (options.authors && Object.hasOwn(grammar, input.to))) {
+        if (options.fields && (input.local || input.page)) return result;
+        if (input.to === 'ru' || (options.authors && Object.hasOwn(grammar, input.to)) ||
+            (options.editions && (input.to === 'ja' || input.to === 'zh-Hans'))) {
             return review(input, result, audit);
         }
         return result;

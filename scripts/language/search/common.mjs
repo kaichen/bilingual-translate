@@ -38,7 +38,7 @@ export function makeModel(classify, split = boundaries) {
                 const start = cuts[i], end = cuts[i + 1], part = text.slice(start, end);
                 if (!/\p{L}/u.test(part)) continue;
                 const hint = hints.find(h => h.start <= start && h.end >= end)?.lang;
-                const result = classify(part, page, hint ?? local);
+                const result = classify(part, page, hint ?? local, {to, sources});
                 calls += result.nn;
                 if (result.lang !== to && (!sources.length || sources.includes(result.lang))) ranges.push([start, end]);
             }

@@ -1,7 +1,7 @@
 import { makeModel, grams } from './common.mjs';
 // 离线实验：字符统计识别与句子边界规则，扩展默认路径不依赖本文件。
 import { readFileSync } from 'node:fs';
-const LANGS = ['zh-Hans', 'en', 'ja', 'ko', 'fr', 'ru', 'de', 'es', 'it', 'pt', 'uk'];
+export const LANGS = ['zh-Hans', 'en', 'ja', 'ko', 'fr', 'ru', 'de', 'es', 'it', 'pt', 'uk'];
 const N = 4096;
 
 export function assess(text, page, local, weights) {
@@ -22,7 +22,7 @@ export function assess(text, page, local, weights) {
     let second = -Infinity;
     for (let k = 0; k < LANGS.length; k++) if (k !== best && scores[k] > second) second = scores[k];
     const count = Math.max(1, clean.length * 2 - 3);
-    return {lang: LANGS[best], margin: (scores[best] - second) / count};
+    return {lang: LANGS[best], margin: (scores[best] - second) / count, scores};
 }
 
 export function classify(text, page, local, weights) {

@@ -53,7 +53,7 @@ export function manifest() {
     return {sources, history, control: frozen.candidates[frozen.winner].options, weights, registry};
 }
 
-function score(rows, models) {
+export function score(rows, models) {
     const predictions = {};
     return map(models, (model, name) => {
         const {outcomes, total, suites} = study(rows, model, predictions.B0);
@@ -97,7 +97,7 @@ export function confirm(prior, next) {
     else assert.notEqual(digest, prior.freeze, 'D 未通过，须在开放组改进后再冻结');
 }
 
-function committed(path) {
+export function committed(path) {
     const data = readFileSync(path);
     assert.deepEqual(data, execFileSync('git', ['show', 'HEAD:' + path]), '记录未提交 ' + path);
     return data;

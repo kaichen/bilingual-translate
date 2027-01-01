@@ -72,3 +72,16 @@ mise exec -- pnpm exec node scripts/language-v6/compare.mjs ru connective struct
 ```
 
 相对 G，固定偏好下 v2 开放未见组漏译从 7 降至 6，v5 的同类组从 83 降至 81，v3 扩展未见组从 30 降至 29。自动原文、俄语目标时，v2 开放、v3 扩展、v4 补充、v5 补充未见组分别少漏 13、26、4、38 条。反向复核让 v4 和 v5 补充已知组各少多送 1 条。两项未增加这些开放组的错误。
+
+## 选型和一次性评分
+
+`select`、`verify`、`final` 均核查已提交的判读摘要、上轮结果、模型、代码和 v1–v5 基线。在 v5 开放组及六目标轮换上选型，先检查回归和资源，再按最差组排序。保留相同的 UI、正文分数，两组百科由各自标签调用同一个偏好生成器。同一段被改判后，偏好抽样的随机序列可能变化，混排也会重新配对。只在同一口径同一输入的模型间比较修复和退化。
+
+```sh
+mise exec -- pnpm exec node --test scripts/language-v6/*.test.mjs
+mise exec -- pnpm exec node scripts/language-v6/experiment.mjs select h
+mise exec -- pnpm exec node scripts/language-v6/experiment.mjs verify h
+mise exec -- pnpm exec node scripts/language-v6/check-chrome.mjs h
+```
+
+提交冻结记录后才能运行一次 `mise exec -- pnpm exec node scripts/language-v6/experiment.mjs final h`。在同一次排他锁内分别生成 `reports` 和 `passages`，两者均须通过，不重复计入共用组。归档结果后才允许选择 I。已有冻结文件用 `verify` 在对应提交重放，禁止移除原有锁或再次运行 `final`。

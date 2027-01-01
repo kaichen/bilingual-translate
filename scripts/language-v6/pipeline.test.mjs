@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { publication } from './pipeline.mjs';
+import { authorList, publication } from './pipeline.mjs';
+
+test('纯专名和作者缩写不构成普通正文，少量关键语法词可保留原判', () => {
+    const names = 'Abbott, A. Burke, B. Grant, G. The Northern Waterways. London.';
+    assert.equal(authorList(names, 'en'), true);
+    assert.equal(authorList(names + ' during winter', 'en'), false);
+    assert.equal(authorList(names + ' dans Paris', 'fr'), false);
+    assert.equal(authorList('Oxford University Press, New York, London, Edinburgh', 'en'), false);
+    assert.equal(authorList('Abbott, A. wrote about rivers and mountains.', 'en'), false);
+});
 
 const monograph = 'История железных дорог и развитие промышленности на севере России';
 const citation = monograph + ' // Сборник научных статей. 2002. - С. 7–25.';

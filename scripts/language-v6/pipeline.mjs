@@ -7,7 +7,23 @@ export { resources } from '../language-v5/pipeline.mjs';
 const connective = previous.connective;
 const structure = {...connective, structure: true};
 const typography = {...structure, typography: true};
-export const candidates = {typography, structure, connective};
+const authors = {...typography, authors: true};
+export const candidates = {authors, typography, structure, connective};
+
+const grammar = {
+    en: /\b(?:the|that|which|were|was|are|is|has|have|had|their|they|with|from|this|when|who|his|her|its|into|during|after|before)\b/u,
+    fr: /\b(?:les|des|une|dans|pour|avec|est|sont|qui|que|ses|aux|son|sur|ont|leur|mais|entre|depuis|leurs|cette|ainsi|dont)\b/u,
+};
+
+// 作者缩写和专名列表无法证实题名的语种。普通词中有独立的语法证据时保持原判。
+export function authorList(text, to) {
+    const part = body(text);
+    if (!/\p{Lu}[\p{L}-]+,\s*\p{Lu}\.|\b\p{Lu}\.\s/u.test(part)) return false;
+    const tokens = part.match(/\p{Script=Latin}+/gu) ?? [];
+    const caps = tokens.filter(word => /^\p{Lu}/u.test(word)).length;
+    if (caps * 4 <= tokens.length * 3) return false;
+    return !tokens.some(word => grammar[to].test(word));
+}
 
 // 书目可能直接沿用别的语种的题名。年号、期刊分隔符或页码与出版格式需共同出现。
 export function publication(text, sent, script, restore) {
@@ -34,10 +50,14 @@ export function create(data, options) {
     if (!options.structure) return original;
     const script = classify(data.sparse);
     function audit(text, to, sent) {
+        if (to !== 'ru') return sent || authorList(text, to);
         return publication(text, sent, script, options.typography);
     }
     return {predict(input) {
         const result = original.predict(input);
-        return input.to === 'ru' ? review(input, result, audit) : result;
+        if (input.to === 'ru' || (options.authors && Object.hasOwn(grammar, input.to))) {
+            return review(input, result, audit);
+        }
+        return result;
     }};
 }

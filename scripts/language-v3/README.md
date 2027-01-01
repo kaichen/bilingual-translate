@@ -146,3 +146,9 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 ## 词义与品牌混排
 
 对照 `names` 和 `names-soft`。当大写编号串的词表命中且分差至少为 8 时保留原语言判断。短标题在首次字系判定失败、含两字以上本地文字以及一个拉丁字母品牌词时，额外用本地文字推断，区间仍覆盖全段。界面分别为 22/25/25、23/24/28，DOM 分别为 9/34/0、11/38/0。两候选相对 codes、codes-soft 在界面上各少 1 条漏译、2 条多送，Kdenlive 少 1 条多送，LibreOffice、正文、百科、未见语种和 v1 计数不变。
+
+## 分轮冻结与重放
+
+运行 `mise exec -- pnpm exec node scripts/language-v3/experiment.mjs select b` 仅使用开放集选型。复核用 `verify b`。先提交冻结文件，再用 `final b` 评分一次。后一命令将摘要和总计写到 `.agents/out/language-v3/holdout-b.json`，按原字节保存为 `scripts/language-v3/result-b.json` 并提交。随后将参数换成 `c`。旧批次只读报告，不得重新评分。若源码迭代，使用对应冻结提交重放当时的开放集。
+
+冻结记录包括源码摘要、v2 记录摘要、各权重大小和摘要、选型顺序与参数、各组分母、结果计数和整例正误位图摘要。核对 v2 权重、B0 基线和 320 条回归。实际计时参与选型，只要求重放的门槛判断一致。正式评分先要求已提交的冻结文件与本地逐字节相同，再完整重放、独占创建该批次的本地标记，最后才通过 v2 校验并加载指定盲测数据。B 达标则 C 必须复用 B 的完整选择记录，仅批次字母可变。

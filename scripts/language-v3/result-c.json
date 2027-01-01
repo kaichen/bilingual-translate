@@ -1,0 +1,490 @@
+{
+  "wave": "c",
+  "freeze": "1e93b09f4512bb98567ae3a5be7532f7af3671d4f8da258adbb14cc64a98fc65",
+  "winner": "regional",
+  "bytes": 261848,
+  "node": "v26.15.1",
+  "release": false,
+  "reports": {
+    "ui": {
+      "digest": "8734a7b46d3c51f6b3d47c243eb4d8c664724f23305829adc232f6a990caeadc",
+      "scores": {
+        "B0": {
+          "cases": 14638,
+          "correct": 11466,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 8035,
+          "target": 3735,
+          "excluded": 2868,
+          "missed": 152,
+          "redundant": 1039,
+          "outside": 1981,
+          "p99Us": 81.75,
+          "outcomes": "64cbf38165cf30fc4beac55443cb87b551ed0cec45a5268bcc131f34d9f48ccf"
+        },
+        "v1": {
+          "cases": 14638,
+          "correct": 14134,
+          "nnCalls": 1209,
+          "routed": 1199,
+          "translate": 8035,
+          "target": 3735,
+          "excluded": 2868,
+          "missed": 192,
+          "redundant": 283,
+          "outside": 29,
+          "fixed": 2956,
+          "regressed": 288,
+          "p99Us": 44.25,
+          "outcomes": "3bf660ac4988e094cb8afda0cd432f14c23de2e3061f66c5ecd3842e15d0325e"
+        },
+        "v2": {
+          "cases": 14638,
+          "correct": 13954,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 8035,
+          "target": 3735,
+          "excluded": 2868,
+          "missed": 33,
+          "redundant": 560,
+          "outside": 91,
+          "fixed": 2792,
+          "regressed": 304,
+          "p99Us": 119.833,
+          "outcomes": "1b093922b1b3ca318867ba21426d35aafd86fd8d87024a8c86f19fd9a587593a"
+        },
+        "regional": {
+          "cases": 14638,
+          "correct": 14509,
+          "nnCalls": 804,
+          "routed": 804,
+          "translate": 8035,
+          "target": 3735,
+          "excluded": 2868,
+          "missed": 47,
+          "redundant": 41,
+          "outside": 41,
+          "fixed": 3099,
+          "regressed": 56,
+          "p99Us": 85.041,
+          "outcomes": "10c8cabe255983ef593273d7b980a116bd836fcfe1e6324d35953c844e910f45",
+          "vsV1": {
+            "fixed": 447,
+            "regressed": 72
+          },
+          "vsV2": {
+            "fixed": 618,
+            "regressed": 63
+          }
+        }
+      },
+      "recall": false,
+      "same": false,
+      "scope": true,
+      "budget": true,
+      "release": false
+    },
+    "prose": {
+      "digest": "2cce6636e596a7056767bf5c86b2ae402efa4bdfcdc1764b2b21600d9a1250c8",
+      "scores": {
+        "B0": {
+          "cases": 13867,
+          "correct": 11513,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 7285,
+          "target": 4348,
+          "excluded": 2234,
+          "missed": 49,
+          "redundant": 1295,
+          "outside": 1010,
+          "p99Us": 91.291,
+          "outcomes": "414955580a24f8085d363fef69dc8fb6b2d26bc0ee87e4910d6e60e940eedaad"
+        },
+        "v1": {
+          "cases": 13867,
+          "correct": 13783,
+          "nnCalls": 182,
+          "routed": 176,
+          "translate": 7285,
+          "target": 4348,
+          "excluded": 2234,
+          "missed": 23,
+          "redundant": 54,
+          "outside": 7,
+          "fixed": 2337,
+          "regressed": 67,
+          "p99Us": 39.667,
+          "outcomes": "a3ac10830f949e13e7fdc0fb19e1814ae1e2dc250e9710958d0b6c5703618b2c"
+        },
+        "v2": {
+          "cases": 13867,
+          "correct": 13755,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 7285,
+          "target": 4348,
+          "excluded": 2234,
+          "missed": 9,
+          "redundant": 96,
+          "outside": 7,
+          "fixed": 2319,
+          "regressed": 77,
+          "p99Us": 94.459,
+          "outcomes": "d36f0a7cdc6b49ca93d5d1161840bbb0212a7392eca65814a8a9afe8bdb70f6c"
+        },
+        "regional": {
+          "cases": 13867,
+          "correct": 13853,
+          "nnCalls": 66,
+          "routed": 66,
+          "translate": 7285,
+          "target": 4348,
+          "excluded": 2234,
+          "missed": 3,
+          "redundant": 11,
+          "outside": 0,
+          "fixed": 2350,
+          "regressed": 10,
+          "p99Us": 72.333,
+          "outcomes": "3e43ad54a28fb7189350f33d6d70527c0c6b1d7bc8636dac8e61aaa8cf2b296b",
+          "vsV1": {
+            "fixed": 76,
+            "regressed": 6
+          },
+          "vsV2": {
+            "fixed": 100,
+            "regressed": 2
+          }
+        }
+      },
+      "recall": true,
+      "same": true,
+      "scope": true,
+      "budget": true,
+      "release": true
+    },
+    "wiki": {
+      "digest": "e4e3dc1044be55e1ea7f574ceb96eef6a4543a28f6db307d464408206bea55bb",
+      "scores": {
+        "B0": {
+          "cases": 1454,
+          "correct": 1430,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 789,
+          "target": 384,
+          "excluded": 281,
+          "missed": 7,
+          "redundant": 16,
+          "outside": 1,
+          "p99Us": 189.375,
+          "outcomes": "c539096644498b048b39af10528d3d225d0745578d4415dcfbacbd7e5014c09f"
+        },
+        "v1": {
+          "cases": 1454,
+          "correct": 1390,
+          "nnCalls": 150,
+          "routed": 92,
+          "translate": 789,
+          "target": 384,
+          "excluded": 281,
+          "missed": 25,
+          "redundant": 36,
+          "outside": 3,
+          "fixed": 8,
+          "regressed": 48,
+          "p99Us": 205.542,
+          "outcomes": "9f8b1ec70f1d864f069fa07054219aa76c34ee91fe94be26586462b5eb26d7ad"
+        },
+        "v2": {
+          "cases": 1454,
+          "correct": 1441,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 789,
+          "target": 384,
+          "excluded": 281,
+          "missed": 1,
+          "redundant": 11,
+          "outside": 1,
+          "fixed": 17,
+          "regressed": 6,
+          "p99Us": 601.458,
+          "outcomes": "452e4b322d3d86b6d4f8ad75fa887c31f9e99121b8b7471381577623adae6897"
+        },
+        "regional": {
+          "cases": 1454,
+          "correct": 1440,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 789,
+          "target": 384,
+          "excluded": 281,
+          "missed": 4,
+          "redundant": 10,
+          "outside": 0,
+          "fixed": 17,
+          "regressed": 7,
+          "p99Us": 306.75,
+          "outcomes": "09a1b09c3a952e68cbe36d99e7347f58cc0c03e6069ab66ba2f6478c39b84134",
+          "vsV1": {
+            "fixed": 55,
+            "regressed": 5
+          },
+          "vsV2": {
+            "fixed": 4,
+            "regressed": 5
+          }
+        }
+      },
+      "recall": false,
+      "same": false,
+      "scope": true,
+      "budget": true,
+      "release": false
+    },
+    "unknown": {
+      "digest": "68df057d631134af8ce2824ffdb7106f026c2a89fd1e7172121972c4e3e98a1a",
+      "scores": {
+        "B0": {
+          "cases": 7440,
+          "correct": 7190,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4812,
+          "target": 0,
+          "excluded": 2628,
+          "missed": 129,
+          "redundant": 0,
+          "outside": 121,
+          "p99Us": 209.834,
+          "outcomes": "f2d919919136540e2305903282e91261d80454d457883e093348a191aa5432ca"
+        },
+        "v1": {
+          "cases": 7440,
+          "correct": 6515,
+          "nnCalls": 2058,
+          "routed": 1208,
+          "translate": 4812,
+          "target": 0,
+          "excluded": 2628,
+          "missed": 559,
+          "redundant": 0,
+          "outside": 366,
+          "fixed": 79,
+          "regressed": 754,
+          "p99Us": 152.125,
+          "outcomes": "8e8745d4062f64785d00ba12497e1236b852bb3b92ecb23b88888acd38afeba9"
+        },
+        "v2": {
+          "cases": 7440,
+          "correct": 7343,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4812,
+          "target": 0,
+          "excluded": 2628,
+          "missed": 41,
+          "redundant": 0,
+          "outside": 56,
+          "fixed": 163,
+          "regressed": 10,
+          "p99Us": 288.666,
+          "outcomes": "0ff770df765522d6fa0c53001373ca846d6c43232c7e6ecbc0bcc545647c5481"
+        },
+        "regional": {
+          "cases": 7440,
+          "correct": 7332,
+          "nnCalls": 2,
+          "routed": 2,
+          "translate": 4812,
+          "target": 0,
+          "excluded": 2628,
+          "missed": 50,
+          "redundant": 0,
+          "outside": 58,
+          "fixed": 160,
+          "regressed": 18,
+          "p99Us": 245.042,
+          "outcomes": "1a2c05d5a7e38f79e5b35dd718effbf0195ce0e01c31d55e1fa34579752aea59",
+          "vsV1": {
+            "fixed": 818,
+            "regressed": 1
+          },
+          "vsV2": {
+            "fixed": 15,
+            "regressed": 26
+          }
+        }
+      },
+      "recall": false,
+      "same": null,
+      "scope": true,
+      "budget": true,
+      "release": false
+    },
+    "dom": {
+      "digest": "07f62f14e2e86b2e1329b34be4caa21ff1ff152f07d09874a5ef8fcd4f7bc3ae",
+      "scores": {
+        "B0": {
+          "cases": 4000,
+          "correct": 0,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 1151,
+          "redundant": 2849,
+          "outside": 0,
+          "p99Us": 225.75,
+          "outcomes": "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        },
+        "v1": {
+          "cases": 4000,
+          "correct": 2607,
+          "nnCalls": 795,
+          "routed": 603,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 624,
+          "redundant": 792,
+          "outside": 0,
+          "fixed": 2607,
+          "regressed": 0,
+          "p99Us": 187.292,
+          "outcomes": "b251bcd23a85eee899c4981fb1796d9e2bc9c3b849d9e3f7ee8a55b7030f7fc6"
+        },
+        "v2": {
+          "cases": 4000,
+          "correct": 3641,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 14,
+          "redundant": 347,
+          "outside": 0,
+          "fixed": 3641,
+          "regressed": 0,
+          "p99Us": 152.209,
+          "outcomes": "1f747d36b5947cfaf3603f634c2aebcd747c66a7f2d84c9a30da10aea31e6505"
+        },
+        "regional": {
+          "cases": 4000,
+          "correct": 3947,
+          "nnCalls": 107,
+          "routed": 106,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 17,
+          "redundant": 36,
+          "outside": 0,
+          "fixed": 3947,
+          "regressed": 0,
+          "p99Us": 130.25,
+          "outcomes": "6d8e8a4012d3e26f4bbcce0f2a365c080a61bee33dc3a2e699359321b7bd7b96",
+          "vsV1": {
+            "fixed": 1350,
+            "regressed": 10
+          },
+          "vsV2": {
+            "fixed": 313,
+            "regressed": 7
+          }
+        }
+      },
+      "recall": true,
+      "same": true,
+      "scope": true,
+      "budget": true,
+      "release": true
+    },
+    "flat": {
+      "digest": "991fa053c153d8031c6da417c7eec3f5abff0b4b7d6303c4c04768035c279620",
+      "scores": {
+        "B0": {
+          "cases": 4000,
+          "correct": 0,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 1151,
+          "redundant": 2849,
+          "outside": 0,
+          "p99Us": 226.292,
+          "outcomes": "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        },
+        "v1": {
+          "cases": 4000,
+          "correct": 2607,
+          "nnCalls": 795,
+          "routed": 603,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 624,
+          "redundant": 792,
+          "outside": 0,
+          "fixed": 2607,
+          "regressed": 0,
+          "p99Us": 197.916,
+          "outcomes": "b251bcd23a85eee899c4981fb1796d9e2bc9c3b849d9e3f7ee8a55b7030f7fc6"
+        },
+        "v2": {
+          "cases": 4000,
+          "correct": 2225,
+          "nnCalls": 0,
+          "routed": 0,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 344,
+          "redundant": 1434,
+          "outside": 0,
+          "fixed": 2225,
+          "regressed": 0,
+          "p99Us": 446.709,
+          "outcomes": "fdcd58a4413c77fd396bf2d8308e2d5250f8a8948916220252ed626f51d15fee"
+        },
+        "regional": {
+          "cases": 4000,
+          "correct": 1988,
+          "nnCalls": 36,
+          "routed": 36,
+          "translate": 4000,
+          "target": 4000,
+          "excluded": 0,
+          "missed": 632,
+          "redundant": 1382,
+          "outside": 0,
+          "fixed": 1988,
+          "regressed": 0,
+          "p99Us": 272.25,
+          "outcomes": "422de06cf65ade3d26a9f690c2d25181763ffdb578a545bbd93cb571b1dccdeb",
+          "vsV1": {
+            "fixed": 323,
+            "regressed": 942
+          },
+          "vsV2": {
+            "fixed": 165,
+            "regressed": 402
+          }
+        }
+      },
+      "recall": false,
+      "same": false,
+      "scope": true,
+      "budget": true,
+      "release": false
+    }
+  }
+}

@@ -31,3 +31,13 @@ class TrainingData(TestCase):
             current.add(row['group'])
         self.assertTrue(current.isdisjoint(groups))
         self.assertEqual(len(current), 138023)
+        check = ROOT / 'open/lo.jsonl'
+        if check.exists():
+            self.assertEqual(digest(check.read_bytes()), 'd9f9895563095a2873269aa3034070d801657c2691df7839e88e6ef6f700c725')
+            groups.update(current)
+            for line in check.read_bytes().splitlines():
+                row = json.loads(line)
+                norm = key(row['text'])
+                self.assertNotIn(norm, texts)
+                self.assertNotIn(row['group'], groups)
+                texts.add(norm)

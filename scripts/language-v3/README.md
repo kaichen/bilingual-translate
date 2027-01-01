@@ -33,3 +33,9 @@ agent-python -B -m unittest discover -s scripts/language-v3 -v
 ```
 
 以规范化英文原句为组。任一原句或译文与 v1、v2 分区重叠就移除整组，另排除占位符和跨语种同形冲突。产生 138,023 组共 1,066,886 条。测试逐条核对规范化文本唯一性和分区隔离，检验训练文件摘要。第二次运行可省略 `--fetch`。
+
+## 补充开发集
+
+用 [LibreOffice 26.2.2.2](https://download.documentfoundation.org/libreoffice/src/26.2.2/) 的翻译源包检查界面文案跨软件表现。只作开放诊断，不参与拟合或替换主验收组。安装 GNU gettext 后运行 `agent-python -B scripts/language-v3/locale_data.py --fetch`。同样按整组排除与旧分区和 KDE4 重合的文本，保留 12,408 组共 124,628 条。原文与归档只保留在本地。
+
+用 `validation.mjs` 的 `office()` 生成固定偏好。B0 漏译 1,217/69,144，同语多送 8,633/30,376，范围外送译 15,418/25,108。v2 相应为 166、3,437、699。

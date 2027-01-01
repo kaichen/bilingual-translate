@@ -1,0 +1,6 @@
+{
+  "libreoffice.tar.xz": {
+    "url": "https://download.documentfoundation.org/libreoffice/src/26.2.2/libreoffice-translations-26.2.2.2.tar.xz",
+    "sha256": "4e21ca42c7c9f2389913ec746a5df7f015ef805a91e2bf54cc83e11512830778"
+  }
+}

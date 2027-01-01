@@ -31,6 +31,7 @@ export const candidates = {
     // 开放组同分时优先通过真实浏览器的短书名回放。
     citations, paragraphs,
     interjections, pairs, single,
+    cues: {...single, extraContext: true},
 };
 
 // 书名和带引号的选项名仅影响识别输入。保留原始坐标，绝不跨 DOM 区间清理。

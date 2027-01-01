@@ -59,10 +59,11 @@ export const CONFIGS = {
     han35: {...base, ...short, hanGap: 3.5},
 };
 
-export function create(api, name = 'domain') {
+export function create(api, name = 'domain', domain) {
     if (!Object.hasOwn(CONFIGS, name)) throw new Error('未知候选');
     const options = CONFIGS[name];
-    const linear = options.model === 'wide' ? compactClassifier('wide-linear') : linearClassifier(options.model);
+    const linear = options.model === 'wide' ? compactClassifier('wide-linear') :
+        options.model === 'domain' && domain ? domain : linearClassifier(options.model);
     const neural = options.route ? compactClassifier('tiny') : undefined;
     return makeModel(linear, neural, options);
 }

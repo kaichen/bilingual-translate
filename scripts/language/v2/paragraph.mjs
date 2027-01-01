@@ -34,16 +34,16 @@ export function recognize(text, {lang, scores}, profile, checkReferences = true)
         if (lang === 'uk' || /[іїєґ]/iu.test(text)) return {lang: 'uk'};
         const extra = count(/(?=\p{Script=Cyrillic})[^а-яёА-ЯЁ]/gu);
         if (lang !== 'ru' || extra > 2) return {};
-        const {words, grams} = profile(text, lang);
+        const {words, grams, frequent} = profile(text, lang);
         if (extra < 2 && !/[æăĕç]/iu.test(text) && strength >= 1.9 && grams + words >= .56 &&
-            grams >= .39) return {lang};
+            grams >= .39 && frequent > 0) return {lang};
         return gap > .4 && grams > .31 ? {possible: lang} : {};
     }
     if (lang === 'en' || lang === 'fr') {
         const {words, frequent, grams} = profile(text, lang);
         const citation = checkReferences && words < .54 && bibliography(text);
-        if (!citation && gap >= .48 && strength >= 1.25 && words + grams >= 1.025 &&
-            grams >= .655 && frequent >= .14) return {lang};
+        if (!citation && gap >= .48 && strength >= 1.25 && words + grams >= 1.05 &&
+            grams >= .66 && frequent >= .14) return {lang};
         return gap > .35 && strength > 1 && words + grams > .76 ? {possible: lang} : {};
     }
     return ['de', 'es', 'pt', 'it'].includes(lang) ? {lang} : {};

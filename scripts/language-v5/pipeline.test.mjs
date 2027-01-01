@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { review } from './pipeline.mjs';
+import { review, sentence } from './pipeline.mjs';
 
 const a = '🧭 An illustrated introduction to the history of the old canals in the city.';
 const b = 'A short book on transport policy and urban development in modern Europe.';
@@ -21,5 +21,18 @@ test('保留底层推断的局部边界、显式来源和有提示的语义区�
     const never = () => assert.fail('不应复核');
     for (const extra of [{}, {slots, sources: ['fr']}, {slots, hints: [slots[1]]}]) {
         assert.equal(review({text, ...extra}, decision, never), decision);
+    }
+});
+
+test('专名之间需有能独立识别的英语正文，书目、异文和本地数字保留原判', () => {
+    const phrase = 'The museums in Berlin and Paris were designed by architects from Rome.';
+    const score = t => {
+        assert.equal(t, 'museums in and were designed by architects from');
+        return {lang: 'en', coverage: .75, margin: 12};
+    };
+    assert.ok(sentence(phrase, score));
+    assert.equal(sentence(phrase, () => ({lang: 'en', coverage: .55, margin: 12})), false);
+    for (const detail of [' 1991–2011', ' ISBN 0123456', ' ١٩٩٢', ' 说明']) {
+        assert.equal(sentence(phrase + detail, score), false);
     }
 });

@@ -8,7 +8,8 @@ export { resources } from '../language-v4/pipeline.mjs';
 
 const imprints = previous.imprints;
 const cautious = {...imprints, cautious: true};
-export const candidates = {cautious, imprints};
+const syntax = {...cautious, syntax: true};
+export const candidates = {syntax, cautious, imprints};
 
 // 仅复查完整语义单元。保留底层的分段、显式来源决策和实际前向次数。
 export function review(input, decision, audit) {
@@ -30,6 +31,20 @@ export function review(input, decision, audit) {
     return ranges === decision.ranges ? decision : {...decision, ranges};
 }
 
+// 专名来自不同语言时，分开检查小写词。禁止让书目、异文字母或本地数字单独触发同语跳过。
+export function sentence(part, score) {
+    if (!/\b(?:they|she|he|is|was|were|has|had|this|are|its|his|her|it|who|which|their|will|became|have|with|later|during)\b/iu.test(part) ||
+        /[^\p{Script=Latin}\P{L}]|[ʻʽ।॥។]/u.test(part) || /[^\d\P{Nd}]/u.test(part.normalize('NFKC')) ||
+        /\b(?:isbn|doi|issn|oclc|pmid|vol|pp)\b|\d{2,4}[—–-]\d{2,4}\b/iu.test(part) ||
+        (part.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu) ?? []).length < 3) return false;
+    const words = part.match(/(?<!\p{L})\p{Ll}+/gu) ?? [];
+    if (words.length < 3) return false;
+    const text = words.join(' '), size = letters(text);
+    if (size < 10) return false;
+    const {lang, coverage, margin} = score(text);
+    return lang === 'en' && coverage > .65 && margin > Math.sqrt(size);
+}
+
 export function create(data, options) {
     const original = base(data, options);
     if (!options.cautious) return original;
@@ -37,6 +52,8 @@ export function create(data, options) {
     const score = s => scoreLatin(s, latin, lookup, options.weight, options.bias);
 
     function audit(part, to, sent) {
+        if (options.syntax && ((to === 'en' && sent) || (to === 'fr' && !sent)) &&
+            sentence(part, score)) return to !== 'en';
         if (sent || (to !== 'en' && to !== 'fr')) return sent;
         const text = body(part);
         if (to === 'en') {

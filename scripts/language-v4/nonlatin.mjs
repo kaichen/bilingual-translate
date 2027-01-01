@@ -7,6 +7,40 @@ const dense = 2 * SIZE - sparse;
 const base = 0x4e00;
 export const tableSize = (0xa000 - base) / 4;
 
+// 每项由两个汉字偏移和一位方向组成。按原表二分，避免运行时展开词表。
+export const pairId = (a, b) => (a - base) * 32768 + b - base;
+
+export function pairEvidence(bytes) {
+    if (bytes.byteLength % 4) throw new Error('双字表长度不符');
+    const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return text => {
+        let previous, sum = 0;
+        for (const ch of text) {
+            const current = ch.charCodeAt(0);
+            if (current < base || current >= 0xa000) {
+                previous = undefined;
+                continue;
+            }
+            if (previous !== undefined) {
+                const key = pairId(previous, current);
+                let lo = 0, hi = data.byteLength / 4;
+                while (lo < hi) {
+                    const mid = (lo + hi) >>> 1, entry = data.getUint32(4 * mid, true);
+                    const id = entry >>> 1;
+                    if (id === key) {
+                        sum += entry & 1 ? 1 : -1;
+                        break;
+                    }
+                    if (id < key) lo = mid + 1;
+                    else hi = mid;
+                }
+            }
+            previous = current;
+        }
+        return Math.sign(sum);
+    };
+}
+
 export function pack(original) {
     if (original.length !== SIZE * 2 + 16) throw new Error('非拉丁权重长度不符');
     const entries = [];

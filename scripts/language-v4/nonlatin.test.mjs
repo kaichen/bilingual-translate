@@ -3,7 +3,18 @@ import test from 'node:test';
 import { SIZE } from '../language-v3/search/chargram.mjs';
 import { create as previous } from '../language-v3/search/nonlatin-final.mjs';
 import { compare } from './pack.mjs';
-import { classify, evidence, pack, tableSize, unpack } from './nonlatin.mjs';
+import { classify, evidence, pack, pairEvidence, pairId, tableSize, unpack } from './nonlatin.mjs';
+
+test('双字表只累计相邻字符，方向抵消且不跨越空格、标点和代理对', () => {
+    const data = Buffer.alloc(9);
+    data.writeUInt32LE(2 * pairId(0x4e00, 0x4e01) + 1, 1);
+    data.writeUInt32LE(2 * pairId(0x4e01, 0x9fff), 5);
+    const score = pairEvidence(data.subarray(1));
+    assert.equal(score('一丁'), 1);
+    assert.equal(score('丁\u9fff'), -1);
+    for (const text of ['一丁\u9fff', '一 丁', '一、丁', '一😀丁', '丁一']) assert.equal(score(text), 0);
+    assert.throws(() => pairEvidence(data), /长度/);
+});
 
 test('稀疏索引保留每个有符号权重和非对齐视图中的元数据', () => {
     const data = Buffer.alloc(SIZE * 2 + 16);

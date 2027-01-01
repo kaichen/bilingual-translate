@@ -7,7 +7,7 @@ import { compose } from '../language-v3/pipeline.mjs';
 import { variants } from '../language-v3/variants.mjs';
 import { create as cyrillic } from '../language-v3/search/cyr-short.mjs';
 import { vocabulary } from '../language/v2/vocabulary.mjs';
-import { classify, evidence, tableSize } from './nonlatin.mjs';
+import { classify, evidence, pairEvidence, tableSize } from './nonlatin.mjs';
 import { classify as recognize, letters } from '../language-v3/evidence.mjs';
 import { boundaries } from '../language-v3/boundaries.mjs';
 import { sendParagraph } from '../language/v2/paragraph.mjs';
@@ -18,6 +18,8 @@ const spacing = {...formulas, spacing: true};
 const acronym = {...spacing, wordMargin: 3.5, acronym: true};
 const headings = {...acronym, titleTie: 1.25};
 const paragraphs = {...headings, paragraphs: true};
+const citations = {...paragraphs, quotations: true};
+const pairs = {...citations, pairs: true};
 export const candidates = {
     sparse: {...variants.regional},
     glyph4: {...variants.regional, glyph: 4},
@@ -25,8 +27,9 @@ export const candidates = {
     labels: {...variants.regional, glyph: 6, labels: true},
     formulas, spacing, acronym, headings,
     // 开放组同分时优先通过真实浏览器的短书名回放。
-    citations: {...paragraphs, quotations: true},
-    paragraphs,
+    citations, paragraphs,
+    interjections: {...pairs, interjections: true},
+    pairs,
 };
 
 // 书名和带引号的选项名仅影响识别输入。保留原始坐标，绝不跨 DOM 区间清理。
@@ -74,6 +77,7 @@ export function resources(options) {
         latin: get(3, 'latin'), technical: get(3, 'technical'), 'technical-nn': get(3, 'technical-nn'),
         sharedScript: get(3, 'search/cyr-short'), vocabulary: get(2, 'vocabulary'), identifiers: get(3, 'identifiers'),
         sparse: get(4, 'sparse'), ...(options.glyph && {orthography: get(4, 'orthography')}),
+        ...(options.pairs && {terms: get(4, 'terms')}),
     };
 }
 
@@ -81,6 +85,7 @@ export function create(data, options) {
     const correct = cyrillic(data.sharedScript);
     if (options.glyph && data.orthography?.length !== tableSize) throw new Error('汉字频率表长度不符');
     const infer = classify(data.sparse);
+    const terms = options.pairs && pairEvidence(data.terms);
     const models = {
         latin: classifier(data.latin), lookup: lexicon(data.technical),
         nonLatin: options.labels ? text => label(text, infer) : infer,
@@ -88,8 +93,9 @@ export function create(data, options) {
         profile: vocabulary(data.vocabulary), codes: supported(data.identifiers),
         correct(text, r, offset) {
             if (options.glyph && (r.lang === 'zh-Hans' || r.lang === 'ja') && Number.isFinite(r.signed)) {
-                const signed = r.signed + options.glyph * evidence(text, data.orthography) +
-                    (options.spacing ? typography(text) : 0);
+                const word = options.interjections && text.match(/^\s*([\u4e00-\u9fff]{1,3})(?:…|\.{2,}|[！!])\s*$/u)?.[1];
+                const signed = r.signed + options.glyph * evidence(word || text, data.orthography) +
+                    (options.spacing ? typography(text) : 0) + (terms ? terms(text) : 0);
                 return {...r, signed, margin: Math.abs(signed), lang: signed >= 0 ? 'zh-Hans' : 'ja'};
             }
             return correct(text, r, offset);

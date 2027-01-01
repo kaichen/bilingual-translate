@@ -88,6 +88,15 @@ mise exec -- pnpm --silent run language scripts/language/search/nn.mjs nn
 
 首轮统计表使用 30 万条样本，2/3 字符组合散列到 4,096 桶。首轮 NN 分语种最多抽取 6,000 条，合计 64,000 条，训练 1,024 → 24 → 11 的 tanh 网络。初始对照同时改变了容量和训练量，不单独归因于网络结构。两套权重在同机独立重训时逐字节一致。详细轮次见 [搜索记录](search/SEARCH.md)。
 
+## 6. 量化对照
+
+```sh
+agent-python -B scripts/language/train_compact.py
+mise exec -- pnpm --silent run language scripts/language/compact.mjs compact
+```
+
+用 30 万条训练原句，按 Unicode 码点统计 1–4 字符组合。16,384 个桶各存 12 维 int8 嵌入。先按有效特征个数的平方根归一化，逐通道恢复尺度，经过 tanh 和线性分类层。保留 float32 的量化系数、分类层和偏置。权重共 197,228 字节。首版切分规则下正确 28,631 / 30,320，单语识别 9,978 / 10,000。与初始 NN 相比，训练量、散列桶、窗口和量化均有变化，不能把增益单独归于 int8。
+
 ## 限制
 
 来源语言是语料标注，未逐条人工复标。能够隔离下载分片中的翻译连通组和规范化重合，不能保证不同来源的语义近似改写完全隔离。跨来源测试是界面文本和合成网页片段，需与真实浏览器行为分开解释。

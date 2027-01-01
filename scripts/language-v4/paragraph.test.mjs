@@ -10,6 +10,19 @@ test('中文段落保留书名中的假名，书名外有假名时不改判', ()
     assert.equal(check(prose + '《さくらの季節》を読む。'), 'ja');
 });
 
+test('外语标题需有独立注记，孤立罗马数字与乌克兰词中字母分开处理', () => {
+    const options = {annotations: true, extraContext: true};
+    const models = {profile: () => ({words: .5, grams: .75, frequent: .25}), nonLatin: () => ({signed: 50})};
+    const prefix = '这是标题：';
+    const foreign = 'An illustrated history of physical geography and exploration in the nineteenth century.';
+    const paragraph = (t, lang) => refine(t, {length: letters(t), lang}, models, options).lang;
+    assert.equal(paragraph(prefix + foreign, 'en'), 'zh-Hans');
+    assert.equal(paragraph(foreign + ' русский текст', 'en'), 'en');
+    const text = 'Новые экскурсии по музею будут проводиться по выходным дням и в праздники. ';
+    assert.equal(paragraph(text + 'Николай І', 'uk'), 'ru');
+    assert.equal(paragraph(text + 'Історія', 'uk'), 'uk');
+});
+
 test('西里尔文字需有词或密集字组支持，异文字符、书目和低分保留拒判', () => {
     const models = {
         profile: () => ({grams: .46, words: .12}),

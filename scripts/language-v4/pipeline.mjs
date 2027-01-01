@@ -22,6 +22,9 @@ const citations = {...paragraphs, quotations: true};
 const pairs = {...citations, pairs: true};
 const interjections = {...pairs, interjections: true};
 const single = {...interjections, single: .25};
+const cues = {...single, extraContext: true};
+const narrative = {...cues, narrative: true};
+const annotated = {...narrative, annotations: true};
 export const candidates = {
     sparse: {...variants.regional},
     glyph4: {...variants.regional, glyph: 4},
@@ -31,7 +34,7 @@ export const candidates = {
     // 开放组同分时优先通过真实浏览器的短书名回放。
     citations, paragraphs,
     interjections, pairs, single,
-    cues: {...single, extraContext: true},
+    annotated, narrative, cues,
 };
 
 // 书名和带引号的选项名仅影响识别输入。保留原始坐标，绝不跨 DOM 区间清理。

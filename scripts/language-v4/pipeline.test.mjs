@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { attached, label, partition, typography } from './pipeline.mjs';
+import { attached, label, partition, typography, unquote } from './pipeline.mjs';
 import { defaults } from '../language-v3/pipeline.mjs';
+
+test('短句保留书名外证据，完整引文、对话和长段保持原样', () => {
+    assert.equal(unquote('《お知らせ》是这篇文章中提到的书名。'), ' 是这篇文章中提到的书名。');
+    for (const text of ['《お知らせ》', '« Comment vas-tu ? » – « Bien. »',
+        '《この本の紹介がとても長い》介绍', 'Le nom «Settings» ' + 'reste en anglais. '.repeat(5)]) {
+        assert.equal(unquote(text), text);
+    }
+});
 
 test('短标签可以用本地文字复核，已有语种证据不受影响', () => {
     const infer = text => !/[a-z]/iu.test(text) && /[标记]/u.test(text) ? {lang: 'zh-Hans'} : {};

@@ -17,14 +17,29 @@ const formulas = {...variants.regional, glyph: 6, labels: true, formulas: true};
 const spacing = {...formulas, spacing: true};
 const acronym = {...spacing, wordMargin: 3.5, acronym: true};
 const headings = {...acronym, titleTie: 1.25};
+const paragraphs = {...headings, paragraphs: true};
 export const candidates = {
     sparse: {...variants.regional},
     glyph4: {...variants.regional, glyph: 4},
     glyph6: {...variants.regional, glyph: 6},
     labels: {...variants.regional, glyph: 6, labels: true},
     formulas, spacing, acronym, headings,
-    paragraphs: {...headings, paragraphs: true},
+    // 开放组同分时优先通过真实浏览器的短书名回放。
+    citations: {...paragraphs, quotations: true},
+    paragraphs,
 };
+
+// 书名和带引号的选项名仅影响识别输入。保留原始坐标，绝不跨 DOM 区间清理。
+export function unquote(text) {
+    if (!/["“«《]/u.test(text)) return text;
+    const stripped = text.replace(/"[^"\n?!。？！]{2,80}"|“[^”\n?!。？！]{2,80}”|«[^»\n?!。？！]{2,80}»|《[^》\n]{1,80}》/gu, ' ');
+    if (text === stripped || /["“«《]/u.test(stripped)) return text;
+    const n = letters(stripped);
+    const size = letters(text);
+    if (size >= 60 || n * 2 < size) return text;
+    if (text.includes('《') && (stripped.match(/\p{Script=Han}/gu) ?? []).length >= 4) return stripped;
+    return n >= 12 ? stripped : text;
+}
 
 // 标题中的中西文间距和标点只提供小幅修正，日期与句子不计。
 export function typography(text) {
@@ -112,12 +127,13 @@ export function partition(models, options) {
         let nn = 0;
         for (let i = 1; i < cuts.length; i++) {
             const a = cuts[i - 1], b = cuts[i], part = text.slice(a, b);
-            if (options.paragraphs && part.length >= 60 && letters(part) >= 60) {
-                const refined = refine(part, infer(part), models, options);
+            const inputText = options.quotations ? unquote(part) : part;
+            if (options.paragraphs && inputText.length >= 60 && letters(inputText) >= 60) {
+                const refined = refine(inputText, infer(inputText), models, options);
                 if (sendParagraph(refined, {to, sources})) ranges.push([a, b]);
                 continue;
             }
-            const result = policy(part, to, sources).predict({text: part, to, sources});
+            const result = policy(inputText, to, sources).predict({text: inputText, to, sources});
             if (result.ranges.length) ranges.push([a, b]);
             nn += result.nn;
         }

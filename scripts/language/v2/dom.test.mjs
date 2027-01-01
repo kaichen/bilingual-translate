@@ -2,6 +2,26 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { projection, replay } from './dom.mjs';
 import { elementTarget, withDom } from './dom-fixture.mjs';
+import { mixedDom } from './banks.mjs';
+
+test('同一对混排仅改变可观察边界，保留输入与相反动作，不向预测器泄漏语言', () => withDom(api => {
+    const rows = [
+        {id: 'a', group: 'one', text: '读一下这份说明', lang: 'zh-Hans'},
+        {id: 'b', group: 'two', text: 'Review this note 🧭', lang: 'en'},
+        {id: 'c', group: 'three', text: 'Dai un’occhiata', lang: 'it'},
+    ];
+    const {dom, flat} = mixedDom(api, {example: rows}, 11, 20);
+    for (const [i, row] of dom.entries()) {
+        const {slots, ...rest} = row.input;
+        assert.deepEqual(rest, flat[i].input);
+        assert.deepEqual(row.expected, flat[i].expected);
+        assert.deepEqual(row.expected.map(p => p.action).sort(), ['target', 'translate']);
+        assert.equal(slots.length, 2);
+        assert.ok(Object.isFrozen(slots) && slots.every(slot => !slot.lang && Object.isFrozen(slot)));
+        assert.doesNotMatch(rest.text, /protected/);
+    }
+    assert.throws(() => mixedDom(api, {one: rows.slice(0, 1)}, 11, 1), /另一语种/);
+}));
 
 test('从抓取到还原保留同语、受保护节点、事件和 UTF-16 区间', () => withDom(async api => {
     document.body.innerHTML = '<article><p lang="zh-CN">  保留这段。<br><span lang="en-US">🧭 Read ' +

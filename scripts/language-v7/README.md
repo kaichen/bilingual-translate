@@ -112,6 +112,19 @@ mise exec -- pnpm exec node scripts/language-v7/ablation.mjs agree pair fallback
 | v5 已知 | −2 / −7 | 9 / 0 | −14 / −36 | 50 / 0 |
 | v5 未见 | −24 / 0 | 24 / 0 | −153 / 0 | 153 / 0 |
 
-### 局限
+## 同输入配对和一次性评分
+
+每次执行都先核对 H、I 的提交、v2 至今的历史关联、模型权重、分区摘要和已登记的候选，再复算开放输入。Chrome 只接收推断输入，离线对照全部原始开放组及四个新文章组。两条路径各自校验预算、计数和门槛。
+
+```sh
+mise exec -- pnpm exec node --test scripts/language-v7/*.test.mjs
+mise exec -- pnpm exec node scripts/language-v7/experiment.mjs select j
+mise exec -- pnpm exec node scripts/language-v7/experiment.mjs verify j
+mise exec -- pnpm exec node scripts/language-v7/check-chrome.mjs j
+```
+
+提交冻结文件后才能一次性执行 `mise exec -- pnpm exec node scripts/language-v7/experiment.mjs final j`。在同一排他锁内计算有无邻段的结果。关闭邻段只移除该字段，同一原文、偏好和期望区间逐条对比。无邻段来源的配对正确性序列必须相同。分别记录覆盖数量、同语多送、漏译、范围外送译、耗时、修复与新增错误。确认环节的生产候选、权重、开放结果和代码均须一致。K 使用独立分区。禁止移除旧锁或重跑 final。
+
+## 局限
 
 列表内仍可能连续引用与文章语种不同的作品。该场景的收益按项目口径衡量，不能解释为所有题名都应当跳过。页面已有语言提示时不启用邻段判断，开放文章的邻段覆盖率也不能代表线上页面。

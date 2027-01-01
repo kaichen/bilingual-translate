@@ -48,3 +48,13 @@ agent-python -B -m unittest discover -s scripts/language-v6 -v
 | I | 9,197 | 10,000 | 2,640 | 2,592 | 4,000 |
 
 两份匿名输入各含同样的 10,433 个段落，每条只有从 1 开始的编号与原文。顺序由独立前缀和正文去重键的摘要决定，不向判读者提供编号对照。
+
+### 判读合并
+
+两侧每 50 条一行，最后 33 条。每项使用 `en fr de es it pt ru uk ja ko zh-Hans other mixed unclear` 之一。现代标准中文不分简繁。纯专名且证据不足用 unclear，多语并重用 mixed。仅使用 `labels-a.txt`、`labels-b.txt` 的标签顺序，与匿名输入分别对应。两方一致判为 other 的原已知语种记作 und，原未见项目保留其非目标语标识。分歧、mixed 与 unclear 不改变原始标签。程序不载入任何推断模块。
+
+```sh
+agent-python -B scripts/language-v6/judgments.py
+```
+
+核查原始条数、两种匿名顺序和摘要后，按相同标识合并，不删除、不换组。四组判读稿保存在本地 `.agents/out/language-v6/sealed/passages/`，汇总分歧与修改量另存 judgments.json。

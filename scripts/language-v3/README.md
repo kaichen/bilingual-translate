@@ -72,3 +72,15 @@ mise exec -- pnpm exec node scripts/language-v3/search/final-evaluate.mjs --lo
 `mise exec -- pnpm exec node scripts/language-v3/train-latin.mjs` 使用 817,065 条训练文案拟合六分类器。加 `--check` 可重训并核对产物。每个词使用带词界的 2–4 字组合和整词特征。英文、法文、德文、西班牙文、意大利文、葡萄牙文保留六路分数。把后四路合为一类会增加英文短句误判。
 
 对比相同大小的两种 4 位量化。在 4,950 条纯拉丁字母的开放界面文案上，逐系数量化与浮点结果有 113 个语种不同。每个特征改存五个逐项均值差和一个公用量程后降至 24 个，权重仍为 98,328 字节。推断直接读取每组三字节。仅按首选语种送译，浮点版漏译、多送、范围外为 30/36/12，新量化版为 29/37/11。正文 13,115 条上相应为 12/14/1 和 12/13/1。这一阶段尚未使用词表、边界推断或拒判。
+
+## 词频融合
+
+```sh
+mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs
+mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --check
+mise exec -- pnpm exec node scripts/language-v3/check-latin.mjs
+```
+
+从 330,225 个训练候选词中按通用和领域频率选择 36,000 个键。用 256 个六维向量表示各词在不同语言的相对代价。每条存 16 位指纹与 8 位向量索引，另有 1,024 桶的偏移表，共 111,586 字节。26 位散列可能碰撞，只用作附加证据。两次构造的摘要一致。
+
+在相同纯拉丁字母子集上比较权重 0、0.6、1、1.4。使用 0.6 时，界面为 25/30/8，较无词表修复 19 条、新增 5 条错误。正文为 1/3/1，修复 22 条、新增 1 条。Kdenlive 和 LibreOffice 补充诊断的净修复分别为 16、114 条。

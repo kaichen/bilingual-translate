@@ -84,7 +84,7 @@ export async function choose(api, wave, snapshot, names = Object.keys(candidates
     });
     const base = map(reports, group => group.B0);
     const ranks = Object.fromEntries(names.map(name => [name,
-        measure(map(reports, group => group[name]), base, snapshot.registry[name].bytes)]));
+        measure(map(reports, group => group[name]), base, snapshot.registry[name].bytes, name)]));
     const winner = select(ranks);
     const regression = reports.legacy[winner].regression;
     return {wave, ...snapshot, winner, ranks, regression, fields, inputs};

@@ -24,6 +24,9 @@ test('主组严格准入，补充界面先比失败组数，再比最差超限�
     const primary = result({dom: {missed: 10}});
     assert.throws(() => select({old, primary}), /没有合格候选/);
     assert.throws(() => result({cut: {target: 200}}), /分母/);
+    assert.throws(() => result({wiki: {p99Us: 1000}}), /耗时超限 .*wiki/);
+    assert.throws(() => result({prose: {p99Us: undefined}}), /耗时超限 .*prose/);
+    assert.equal(result({wiki: {p99Us: 999}}).qualified, true);
 });
 
 test('D 达标时 E 只能确认相同记录，未通过时拒绝原样再测', () => {

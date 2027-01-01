@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { review } from './pipeline.mjs';
+
+const a = '🧭 An illustrated introduction to the history of the old canals in the city.';
+const b = 'A short book on transport policy and urban development in modern Europe.';
+const text = a + '\n' + b;
+const slots = [{start: 0, end: a.length}, {start: a.length + 1, end: text.length}];
+
+test('长段复核只变更完整语义区间，保留坐标、顺序和原实际调用次数', () => {
+    const input = {text, to: 'en', slots};
+    const decision = {ranges: [[0, a.length]], nn: 1};
+    const check = review(input, decision, (_, to, sent) => to === 'en' && !sent);
+    assert.deepEqual(check, {ranges: [[a.length + 1, text.length]], nn: 1});
+    assert.deepEqual(decision.ranges, [[0, a.length]]);
+    assert.deepEqual(review(input, check, () => true).ranges, [[0, a.length], [a.length + 1, text.length]]);
+});
+
+test('保留底层推断的局部边界、显式来源和有提示的语义区间', () => {
+    const decision = {ranges: [[0, a.length]], nn: 0};
+    const never = () => assert.fail('不应复核');
+    for (const extra of [{}, {slots, sources: ['fr']}, {slots, hints: [slots[1]]}]) {
+        assert.equal(review({text, ...extra}, decision, never), decision);
+    }
+});

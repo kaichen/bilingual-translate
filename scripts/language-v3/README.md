@@ -199,3 +199,7 @@ B 报告提交在 `3151f01`。不读取该轮逐例误差。用 `agent-python -B
 `agent-python -B scripts/language-v3/qt.py --fetch` 下载[固定版本](qt.json)的源码包。用 [SMPlayer](https://deb.debian.org/debian/pool/main/s/smplayer/) 和 [Qmmp](https://deb.debian.org/debian/pool/main/q/qmmp/) 组成播放器组，用 [Shotcut](https://deb.debian.org/debian/pool/main/s/shotcut/) 组成编辑器组。只读取各项目贡献者的 Qt 翻译资源。跳过复数、未完成和模板文本。按原文组隔离，先排除前面所有分区，再排除两组间重叠。不使用这些原文训练权重。
 
 `mise exec -- pnpm exec node scripts/language-v3/compare.mjs references --qt` 可复现。播放器 1,338 组、14,908 条，漏译 37/8,228，同语多送 44/3,586。编辑器 1,270 组、11,691 条，漏译 23/6,304，同语多送 34/3,034。两组都是额外开放开发输入，不替代正式评测。
+
+## 文言与现代中文
+
+`classical` 仅在长段中检测成组文言虚词。出现至少 6 次且多于现代常用虚词时保留中文弱证据，指定中文原文仍能送译。重放六目标语，开放未见语种漏译 130 → 125，扩展组 328 → 313。已知百科和界面不变。正式开放输入、v1 开发集与 Qt 两组的计数不变。对比过额外 4 KiB 和 8 KiB 双字词频表，均新增真中文多送，不使用。

@@ -91,3 +91,12 @@ test('有年份的书目允许本地标题提供证据，连续外语正文仍�
     assert.equal(classify(text, detector, config).lang, 'en');
     assert.equal(classify(text + ' The first edition was published in May.', detector, config).lang, 'en');
 });
+
+test('文言特征集中的长段保留中文弱匹配，现代叙述中的少量引文不降级', () => {
+    const text = '昔有行者，问津于野。其人曰，江之北有舟，而岸之南多石，宜慎之也。'.repeat(4);
+    const model = compose(models, {...defaults, classical: true});
+    assert.deepEqual(model.predict({text, to: 'zh-Hans'}).ranges, [[0, text.length]]);
+    assert.deepEqual(model.predict({text, to: 'en', sources: ['zh-Hans']}).ranges, [[0, text.length]]);
+    const modern = '我们在这本书的最后一页看到了一段古代的引文。'.repeat(4) + '其人曰，江之北有舟。';
+    assert.deepEqual(model.predict({text: modern, to: 'zh-Hans'}).ranges, []);
+});

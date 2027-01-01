@@ -73,6 +73,11 @@ export function classify(input, models, options) {
         if (long && /[嘅咗嚟啲咁唔佢冇喺哋嗰嘢俾睇乜嗮𠵱]/u.test(text)) return {length};
         if (long && lat < .1 * n && !/[的这這个個了们們该区与还达并从对时现为将]/u.test(text) &&
             /[曰矣焉兮遂乃蓋昔朕之其者也於而]/u.test(text)) return {length, possible: 'zh-Hans'};
+        if (options.classical && long) {
+            const classical = count(text, /[之其者也於而乃曰矣焉兮遂蓋昔朕]/gu);
+            const modern = count(text, /[的了是在有和与與们們这這为為将將时時现現]/gu);
+            if (classical >= 6 && classical > modern) return {length, possible: 'zh-Hans'};
+        }
         return strong('zh-Hans');
     }
     if (cyr >= n * .25) {

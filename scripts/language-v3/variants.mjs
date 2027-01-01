@@ -19,4 +19,5 @@ export const variants = {
     'terms-soft': frozenB,
     context: {...frozenB, context: true},
     references: {...frozenB, context: true, references: true},
+    classical: {...frozenB, context: true, references: true, classical: true},
 };

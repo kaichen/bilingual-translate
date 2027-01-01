@@ -27,6 +27,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run compile
       - run: pnpm run test
+      - run: pnpm run test:language
       - run: pnpm run build
       - run: pnpm run test:browser
       - name: 打包 Chrome Web Store ZIP

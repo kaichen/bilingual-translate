@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compose, defaults, send } from './pipeline.mjs';
-import { body } from './evidence.mjs';
+import { body, classify } from './evidence.mjs';
 import { supported } from './identifiers.mjs';
 import { LANGS } from '../language/search/code.mjs';
 
@@ -79,4 +79,15 @@ test('短标题有一个外文品牌时，保留本地文字的语种证据和�
     const text = 'StreamPlayer 操作';
     assert.deepEqual(runner.predict({text, to: 'ja'}).ranges, []);
     assert.deepEqual(runner.predict({text, to: 'en'}).ranges, [[0, text.length]]);
+});
+
+test('有年份的书目允许本地标题提供证据，连续外语正文仍按自身语言判断', () => {
+    const detector = {...models, nonLatin: () => ({}), lookup: () => new Uint8Array(6),
+        profile: () => ({words: .7, frequent: .5, grams: .8})};
+    const config = {...defaults, context: true, references: true};
+    const title = '年度书目：History of Northern Europe, Selected Translations and Reference Material, 2019';
+    const text = '引文：In 2019 the committee asked the staff to prepare a new guide for students.';
+    assert.equal(classify(title, detector, config).lang, 'zh-Hans');
+    assert.equal(classify(text, detector, config).lang, 'en');
+    assert.equal(classify(text + ' The first edition was published in May.', detector, config).lang, 'en');
 });

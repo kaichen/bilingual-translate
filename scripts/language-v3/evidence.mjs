@@ -19,6 +19,30 @@ export function scripts(text) {
     return {kana, han, hangul, cyr, lat};
 }
 
+const runningText = /\b\p{Ll}+(?:\s+\p{Ll}+){5}/u;
+
+// 书目可能保留原语言题名。识别题名前的本地标题和末尾的独立注记，避免按题名字数覆盖它们。
+function context(text, models) {
+    if (runningText.test(text)) return;
+    if (/^\s*(?:\d{1,4}\s*)?\p{Script=Han}+[：:]/u.test(text) &&
+        count(text, /\p{Script=Han}/gu) >= 2) {
+        return /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? 'ja' : 'zh-Hans';
+    }
+    const tail = text.slice(-160).match(/\p{Script=Cyrillic}+(?:\P{L}+\p{Script=Cyrillic}+)+\P{L}*$/u)?.[0];
+    if (tail && letters(tail) >= 8) return models.nonLatin(tail).lang;
+}
+
+function citationStyle(text, {coverage}, grams, original) {
+    const tokens = text.match(/\p{Script=Latin}+/gu) ?? [];
+    const titles = tokens.filter(token => /^\p{Lu}/u.test(token)).length / tokens.length;
+    const prose = runningText.test(text);
+    if (original) return !(prose && titles < .4 && grams > .66 && coverage >= .65 && !/\bpp?\.\s*\d+/iu.test(text));
+    if (titles < .5 || prose) return false;
+    const reference = /\b(?:isbn|doi|issn|oclc|pmid|vol|pp)\b/iu.test(text) && count(text, /\d/gu) >= 6;
+    const foreign = count(text, /[^\p{Script=Latin}\P{L}]/gu);
+    return reference || (foreign >= 3 && foreign > .02 * text.length);
+}
+
 export function classify(input, models, options) {
     const length = letters(input);
     const long = length >= 60;
@@ -72,12 +96,18 @@ export function classify(input, models, options) {
     const {lang, margin, coverage} = result;
     if (!long || !['en', 'fr'].includes(lang)) return {...result, length};
     // 论文条目可能沿用外文题名。作者、年份、页码齐全时，单凭题名无法确认来源语言。
-    const reference = /\b(?:1[5-9]|20)\d{2}[a-z]?\b/u.test(input) &&
+    const dated = /\b(?:1[5-9]|20)\d{2}[a-z]?\b/u.test(input);
+    if (options.context && dated) {
+        const owner = context(input, models);
+        if (owner) return strong(owner);
+    }
+    const reference = dated &&
         /\p{Lu}[\p{L}-]+,\s+\p{Lu}\.|\b\p{Lu}\.\s|\bet al[. ]/u.test(input) &&
         /\d+\s*[-–]\s*\d+|\bpp?\.\s*\d+/iu.test(input);
-    if (reference) return {length};
     // 字符模型总会给出第一名。需有词汇覆盖和相邻字符的共同证据才能按同语跳过。
     const {words, frequent, grams} = models.profile(text, lang);
+    const uncertain = options.references && dated ? citationStyle(input, result, grams, reference) : reference;
+    if (uncertain) return {length};
     const score = .15 * margin / Math.sqrt(n) + grams + .5 * words + .45 * frequent + .7 * coverage;
     const established = (coverage >= .55 && grams >= .64 && words > .2) ||
         (coverage >= .32 && grams >= .68 && words >= .4 && frequent >= .23 && margin > 1.7 * Math.sqrt(n));

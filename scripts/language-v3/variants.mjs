@@ -4,6 +4,7 @@ import { defaults } from './pipeline.mjs';
 const neural = {route: 3.5, factor: 1};
 const close = {source: 3.5, shared: 1, unseen: 1, tie: .75, same: 1};
 const named = {...defaults, ...neural, ...close, codes: true, names: true, wordMargin: 8};
+const frozenB = {...named, terms: 3.5, factor: .6};
 export const variants = {
     plain: {...defaults},
     review: {...defaults, ...neural},
@@ -15,5 +16,7 @@ export const variants = {
     names: named,
     'names-soft': {...named, factor: .6, shared: 1.8},
     terms: {...named, terms: 3.5},
-    'terms-soft': {...named, terms: 3.5, factor: .6},
+    'terms-soft': frozenB,
+    context: {...frozenB, context: true},
+    references: {...frozenB, context: true, references: true},
 };

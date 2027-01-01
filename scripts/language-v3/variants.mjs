@@ -5,6 +5,7 @@ const neural = {route: 3.5, factor: 1};
 const close = {source: 3.5, shared: 1, unseen: 1, tie: .75, same: 1};
 const named = {...defaults, ...neural, ...close, codes: true, names: true, wordMargin: 8};
 const frozenB = {...named, terms: 3.5, factor: .6};
+const paragraphs = {...frozenB, context: true, references: true, classical: true};
 export const variants = {
     plain: {...defaults},
     review: {...defaults, ...neural},
@@ -19,5 +20,7 @@ export const variants = {
     'terms-soft': frozenB,
     context: {...frozenB, context: true},
     references: {...frozenB, context: true, references: true},
-    classical: {...frozenB, context: true, references: true, classical: true},
+    classical: paragraphs,
+    narrow: {...paragraphs, cyrBias: .5},
+    'narrow-high': {...paragraphs, cyrBias: .75},
 };

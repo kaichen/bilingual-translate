@@ -4,6 +4,7 @@ import { sendParagraph } from '../language/v2/paragraph.mjs';
 import { vocabulary } from '../language/v2/vocabulary.mjs';
 import { create as nonLatin } from './search/nonlatin-final.mjs';
 import { create as cyrillic } from './search/cyr-lexical.mjs';
+import { create as sharedScript } from './search/cyr-short.mjs';
 import { classifier, latin } from './latin.mjs';
 import { lexicon, supportsTarget } from './lexicon.mjs';
 import { classify } from './evidence.mjs';
@@ -19,7 +20,8 @@ export function resources(options) {
         latin: readFileSync(root + 'latin.bin'),
         lexicon: readFileSync(root + (options.compact ? 'compact' : 'lexicon') + '.bin'),
         nonLatin: readFileSync(root + 'search/nonlatin-fused.bin'),
-        ...(options.compact && {cyrillic: readFileSync(root + 'search/cyr-lexical.bin')}),
+        ...(options.cyrBias !== undefined ? {sharedScript: readFileSync(root + 'search/cyr-short.bin')} :
+            options.compact && {cyrillic: readFileSync(root + 'search/cyr-lexical.bin')}),
         ...(options.route > 0 && {calibration: readFileSync(root + 'calibration.bin')}),
         ...(options.codes && {identifiers: readFileSync(root + 'identifiers.bin')}),
         vocabulary: readFileSync('.agents/out/language-v2/vocabulary.bin'),
@@ -28,7 +30,8 @@ export function resources(options) {
 
 export function load(data) {
     return {latin: classifier(data.latin), lookup: lexicon(data.lexicon),
-        nonLatin: nonLatin(data.nonLatin), correct: data.cyrillic && cyrillic(data.cyrillic),
+        nonLatin: nonLatin(data.nonLatin),
+        correct: data.sharedScript ? sharedScript(data.sharedScript) : data.cyrillic && cyrillic(data.cyrillic),
         review: data.calibration && calibrator(data.calibration), profile: vocabulary(data.vocabulary),
         codes: data.identifiers && supported(data.identifiers)};
 }

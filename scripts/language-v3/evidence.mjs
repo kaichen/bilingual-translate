@@ -65,7 +65,7 @@ export function classify(input, models, options) {
                 result = models.nonLatin(clean.replace(/\p{Script=Latin}+/gu, ' '));
             }
         }
-        if (result.lang) return {...(models.correct ? models.correct(text, result) : result), length};
+        if (result.lang) return {...(models.correct ? models.correct(text, result, options.cyrBias) : result), length};
     }
     if (han + kana + hangul >= .12 * n) {
         if (kana >= 2 && kana * 5 >= han) return strong('ja');

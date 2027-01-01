@@ -14,6 +14,16 @@ const training = {
     'open/media': 'ccfe611054c8d7b3fbf876d8597dc2f741fc42e81c8f11cca73615c8c21a15aa',
 };
 
+export const priorities = {media: .15, technical: .28};
+
+export function priorityArg() {
+    const arg = process.argv.find(s => s.startsWith('--priority='));
+    if (!arg) return;
+    const name = arg.slice('--priority='.length);
+    assert.ok(Object.hasOwn(priorities, name), '未知的领域词权重');
+    return name;
+}
+
 export async function* documents(interfaceOnly = false) {
     for (const [file, digest] of Object.entries(training)) {
         if (interfaceOnly && file.includes('v1/')) continue;

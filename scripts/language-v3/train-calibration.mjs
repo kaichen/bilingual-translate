@@ -7,8 +7,10 @@ import { ROOT } from './validation.mjs';
 import { classify } from './evidence.mjs';
 import { defaults, load, resources } from './pipeline.mjs';
 import { forward, hiddenSize, inputSize, parameters, signals } from './calibrate.mjs';
+import { priorityArg } from './latin-training.mjs';
 
-const options = {...defaults, weight: .6, bias: -.4, compact: true};
+const priority = priorityArg();
+const options = {...defaults, weight: .6, bias: -.4, compact: true, priority};
 const models = load(resources(options));
 const data = readFileSync(resolve(ROOT, 'open/calibration.jsonl'));
 assert.equal(hash(data), '18fe8bf3413c7d84248fac17d3c655364a23fba0f9d5c7f08bce923e8f97c495');
@@ -64,7 +66,7 @@ for (const rate of [.02, .02, .012, .012, .008, .008, .006, .004, .003, .002, .0
 }
 const bytes = Buffer.alloc(parameters * 4);
 params.forEach((v, i) => bytes.writeFloatLE(v, i * 4));
-const path = resolve(ROOT, 'calibration.bin');
+const path = resolve(ROOT, priority ? priority + '-nn.bin' : 'calibration.bin');
 if (process.argv.includes('--check')) assert.equal(hash(bytes), hash(readFileSync(path)));
 else writeFileSync(path, bytes);
 let before = 0, after = 0, cases = 0;

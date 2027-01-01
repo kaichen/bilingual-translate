@@ -16,23 +16,27 @@ export const defaults = {weight: .6, bias: -.4, support: 1.4, coverage: .45, tar
 
 export function resources(options) {
     const root = '.agents/out/language-v3/';
+    const table = options.priority ?? (options.compact ? 'compact' : 'lexicon');
+    const review = options.priority ? table + '-nn' : 'calibration';
     return {
         latin: readFileSync(root + 'latin.bin'),
-        lexicon: readFileSync(root + (options.compact ? 'compact' : 'lexicon') + '.bin'),
+        [table]: readFileSync(root + table + '.bin'),
         nonLatin: readFileSync(root + 'search/nonlatin-fused.bin'),
         ...(options.cyrBias !== undefined ? {sharedScript: readFileSync(root + 'search/cyr-short.bin')} :
             options.compact && {cyrillic: readFileSync(root + 'search/cyr-lexical.bin')}),
-        ...(options.route > 0 && {calibration: readFileSync(root + 'calibration.bin')}),
+        ...(options.route > 0 && {[review]: readFileSync(root + review + '.bin')}),
         ...(options.codes && {identifiers: readFileSync(root + 'identifiers.bin')}),
         vocabulary: readFileSync('.agents/out/language-v2/vocabulary.bin'),
     };
 }
 
 export function load(data) {
-    return {latin: classifier(data.latin), lookup: lexicon(data.lexicon),
+    const table = data.lexicon ?? data.compact ?? data.media ?? data.technical;
+    const review = data.calibration ?? data['media-nn'] ?? data['technical-nn'];
+    return {latin: classifier(data.latin), lookup: lexicon(table),
         nonLatin: nonLatin(data.nonLatin),
         correct: data.sharedScript ? sharedScript(data.sharedScript) : data.cyrillic && cyrillic(data.cyrillic),
-        review: data.calibration && calibrator(data.calibration), profile: vocabulary(data.vocabulary),
+        review: review && calibrator(review), profile: vocabulary(data.vocabulary),
         codes: data.identifiers && supported(data.identifiers)};
 }
 

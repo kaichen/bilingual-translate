@@ -4,11 +4,11 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { hash } from '../language/v2/banks.mjs';
 import { ROOT } from './validation.mjs';
-import { samples } from './latin-training.mjs';
+import { priorities, priorityArg, samples } from './latin-training.mjs';
 import { classes, latin } from './latin.mjs';
 import { buckets, codes, header, key } from './lexicon.mjs';
 
-async function vocabulary() {
+async function vocabulary(boost = 0) {
     const counts = new Map(), totals = new Float64Array(classes);
     for await (const {k, tokens, file} of samples()) {
         const weight = file.includes('v1/') ? .2 : file.includes('v2/') ? 1.5 : 1;
@@ -41,7 +41,7 @@ async function vocabulary() {
         const max = Math.max(...logits);
         const costs = logits.map(x => Math.min(255, (max - x) * 16));
         const prior = Math.log1p(sum) * .7 + Math.max(0, (800 - min) / 91);
-        rows.push({hash: key(token), costs, prior});
+        rows.push({hash: key(token), costs, prior: prior + boost * Math.log(1 + sum)});
     }
     return rows.sort((a, b) => b.prior - a.prior);
 }
@@ -98,10 +98,11 @@ export function pack(ranked, limit) {
 }
 
 if (import.meta.main) {
-    const ranked = await vocabulary();
-    const compact = process.argv.includes('--compact');
+    const priority = priorityArg();
+    const ranked = await vocabulary(priorities[priority]);
+    const compact = priority || process.argv.includes('--compact');
     const bytes = pack(ranked, compact ? 33000 : 36000);
-    const path = resolve(ROOT, compact ? 'compact.bin' : 'lexicon.bin');
+    const path = resolve(ROOT, priority ? priority + '.bin' : compact ? 'compact.bin' : 'lexicon.bin');
     if (process.argv.includes('--check')) assert.equal(hash(bytes), hash(readFileSync(path)));
     else writeFileSync(path, bytes);
     console.log(JSON.stringify({words: ranked.length, bytes: bytes.length, sha256: hash(bytes)}));

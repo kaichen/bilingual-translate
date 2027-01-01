@@ -23,4 +23,6 @@ export const variants = {
     classical: paragraphs,
     narrow: {...paragraphs, cyrBias: .5},
     'narrow-high': {...paragraphs, cyrBias: .75},
+    media: {...paragraphs, cyrBias: .75, priority: 'media'},
+    technical: {...paragraphs, cyrBias: .75, priority: 'technical'},
 };

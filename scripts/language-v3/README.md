@@ -211,3 +211,17 @@ B 报告提交在 `3151f01`。不读取该轮逐例误差。用 `agent-python -B
 对比 8,192、12,288 和 16,384 槽后，选用 16,384 槽、每项 6 位的版本。共 12,296 字节，替换原俄乌词频表，总计 261,848 字节。长段使用原模型。
 
 `narrow` 和 `narrow-high` 的分数偏移分别为 0.5 和 0.75。界面分别为 20/21/21、21/20/21，正文均为 4/8/4，DOM 均为 13/31/0。播放器均为 34/38/27，视频编辑器为 17/26/23、18/25/28。百科、未见语种及固定回归不变。
+
+## 媒体词汇优先级
+
+两个候选分别将训练词频的排序系数从 0.7 提到 0.85 和 0.98。只调整由训练文本决定的词表取舍，每套词表重新训练自己的低置信度网络。词表仍为 33,000 项。先前的消融只检验 GTK 开发输入。引入新增 Qt 开发集和独立俄乌模型后再对照，避免把一个软件上的平局当成通用结论。
+
+```sh
+for p in media technical; do
+  mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --priority=$p
+  mise exec -- pnpm exec node scripts/language-v3/train-calibration.mjs --priority=$p
+done
+mise exec -- pnpm exec node scripts/language-v3/compare.mjs media technical --qt --diagnostics
+```
+
+训练命令加 `--check` 可逐一复建检查。界面漏译/同语多送/范围外分别为 23/20/20、22/20/20，正文为 5/9/4、5/8/4，DOM 为 12/31/0、12/30/0。两组 Qt 文案均通过漏译和同语多送门槛。Kdenlive 同语多送均为 26/4,584，LibreOffice 为 344/30,376、352/30,376。后两项仅作补充诊断。再将排序系数提至 1 或 1.4，百科多送分别为 12、13 次，超限。

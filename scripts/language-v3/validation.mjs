@@ -21,3 +21,7 @@ export function office(seed = 6201) {
 export function editor(seed = 6202) {
     return diagnostic('editor', 'editor.jsonl', 'b1c9763c7370727eee5f8160c0dcdae5009f77bc7ad70569f1509392de35b3e6', seed);
 }
+
+export function extended(seed = 6203) {
+    return diagnostic('extended', 'extended.jsonl', '7ee3e0f3c4198a846fdf81e5793978dac13b637a2546071fac3a5e4c01c34b57', seed);
+}

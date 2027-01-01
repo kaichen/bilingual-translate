@@ -188,6 +188,7 @@ function createMockBridge() {
 }
 
 function makeTask(origin: string, overrides: {
+    owner?: string;
     sources?: string[];
     to?: string;
     purpose?: 'page' | 'subtitle' | 'test' | 'input';
@@ -199,11 +200,15 @@ function makeTask(origin: string, overrides: {
     config.sourceLanguages = overrides.sources ?? ['en'];
     config.to = overrides.to ?? 'zh-Hans';
     if (overrides.purpose === 'subtitle') config.youtubeSubtitle = true;
+    if (overrides.purpose === 'input') {
+        config.inputBoxTranslationTrigger = 'triple_space';
+        config.inputBoxTranslationTarget = overrides.to ?? 'zh-Hans';
+    }
     return providerTask(
         config,
         'tinytranslate',
         origin,
-        'tab-1',
+        overrides.owner ?? 'tab-1',
         overrides.purpose ?? 'page',
         overrides.signal,
         overrides.timeout,
@@ -439,13 +444,13 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
         expect(mock.stats().createCalls).toBe(1);
     });
 
-    it('串行优先级队列：interactive 优先于 prefetch，排队取消直接移除', async () => {
+    it('串行优先级队列：interactive 优先于 prefetch 与等待凑批的 visible，排队取消直接移除', async () => {
         const store = new TinyTranslatePackStore(() => createMockIdbFactory());
         await seedPair(store);
         const mock = createMockBridge();
         const host = new TinyTranslateHost({ store, bridge: mock.bridge });
 
-        const p1 = host.translate(makeTask('First', { priority: 'visible' }));
+        const pVisible = host.translate(makeTask('Visible item', { priority: 'visible' }));
         const cancelCtrl = new AbortController();
         const pCancelled = host.translate(makeTask('Drop me', { priority: 'current', signal: cancelCtrl.signal }));
         const pPrefetch = host.translate(makeTask('Prefetch', { priority: 'prefetch' }));
@@ -455,21 +460,21 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
 
         await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
         const cmd1 = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
-        expect(cmd1.text).toBe('First');
-        mock.emit({ type: 'done', id: cmd1.id, text: '1', ms: 1, steps: 1 });
-        expect(await p1).toBe('1');
+        expect(cmd1.text).toBe('Interactive');
+        mock.emit({ type: 'done', id: cmd1.id, text: '交互译文', ms: 1, steps: 1 });
+        expect(await pInteractive).toBe('交互译文');
 
         await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
         const cmd2 = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
-        expect(cmd2.text).toBe('Interactive');
-        mock.emit({ type: 'done', id: cmd2.id, text: '2', ms: 1, steps: 1 });
-        expect(await pInteractive).toBe('2');
+        expect(cmd2.text).toBe('Visible item');
+        mock.emit({ type: 'done', id: cmd2.id, text: '可见译文', ms: 1, steps: 1 });
+        expect(await pVisible).toBe('可见译文');
 
         await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(3));
         const cmd3 = mock.sent[2] as Extract<OffscreenCommand, { type: 'translate' }>;
         expect(cmd3.text).toBe('Prefetch');
-        mock.emit({ type: 'done', id: cmd3.id, text: '3', ms: 1, steps: 1 });
-        expect(await pPrefetch).toBe('3');
+        mock.emit({ type: 'done', id: cmd3.id, text: '预取译文', ms: 1, steps: 1 });
+        expect(await pPrefetch).toBe('预取译文');
     });
 
     it('运行中取消超 3s 宽限强杀 Offscreen，且支持空闲 60s 自动关闭', async () => {
@@ -485,7 +490,7 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
         });
 
         const controller = new AbortController();
-        const p = host.translate(makeTask('Stuck task', { signal: controller.signal }));
+        const p = host.translate(makeTask('Stuck task', { priority: 'interactive', signal: controller.signal }));
         await vi.waitFor(() => expect(mock.sent.some(c => c.type === 'translate')).toBe(true));
 
         controller.abort(new Error('中止卡住任务'));
@@ -497,14 +502,373 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
         await expectation;
         expect(mock.stats().closeCalls).toBe(1);
 
-        // 正常完成后的空闲关闭
+        // 正常完成后的空闲关闭（visible 短段需推进 15ms 聚合窗触发发送）
         const p2 = host.translate(makeTask('Idle check'));
+        await vi.advanceTimersByTimeAsync(15);
         await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
         const cmd2 = mock.sent.filter(c => c.type === 'translate')[1] as Extract<OffscreenCommand, { type: 'translate' }>;
         mock.emit({ type: 'done', id: cmd2.id, text: '完成', ms: 2, steps: 1 });
         expect(await p2).toBe('完成');
         await vi.advanceTimersByTimeAsync(60_000);
         expect(mock.stats().closeCalls).toBe(2);
+    });
+
+    it('短段微批：网页 4 段合批(beam=2)、字幕 2 段合批(beam=1)，并遵守 maxChars=160 提前切批', async () => {
+        vi.useFakeTimers();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        // 网页 4 个短段凑满立即 flush，无需等待 15ms
+        const pagePromises = ['Home', 'About', 'Docs', 'Login'].map(t => host.translate(makeTask(t)));
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const pageCmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(pageCmd.beam).toBe(2);
+        expect(pageCmd.isHtml).toBe(false);
+        expect(pageCmd.text).toBe('Home\nAbout\nDocs\nLogin');
+        mock.emit({ type: 'done', id: pageCmd.id, text: '首页\n关于\n文档\n登录', ms: 10, steps: 4 });
+        expect(await Promise.all(pagePromises)).toEqual(['首页', '关于', '文档', '登录']);
+
+        // 字幕 2 段凑满立即 flush(beam=1)
+        const subPromises = ['Hello', 'World'].map(t =>
+            host.translate(makeTask(t, { purpose: 'subtitle' })),
+        );
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
+        const subCmd = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(subCmd.beam).toBe(1);
+        expect(subCmd.text).toBe('Hello\nWorld');
+        mock.emit({ type: 'done', id: subCmd.id, text: '你好\n世界', ms: 5, steps: 2 });
+        expect(await Promise.all(subPromises)).toEqual(['你好', '世界']);
+
+        // maxChars=160 边界：前 3 段 60+1+60=121<=160，加第 3 段 121+1+60=182>160 -> 立即切出前 2 段
+        const a = 'a'.repeat(60);
+        const b = 'b'.repeat(60);
+        const c = 'c'.repeat(60);
+        const pChars = [a, b, c].map(t => host.translate(makeTask(t)));
+        await vi.waitFor(() => expect(mock.sent.filter(x => x.type === 'translate').length).toBe(3));
+        const cmd3 = mock.sent[2] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd3.text).toBe(`${a}\n${b}`);
+        mock.emit({ type: 'done', id: cmd3.id, text: '甲\n乙', ms: 5, steps: 2 });
+
+        await vi.waitFor(() => expect(mock.sent.filter(x => x.type === 'translate').length).toBe(4));
+        const cmd4 = mock.sent[3] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd4.text).toBe(c);
+        mock.emit({ type: 'done', id: cmd4.id, text: '丙', ms: 5, steps: 1 });
+        expect(await Promise.all(pChars)).toEqual(['甲', '乙', '丙']);
+    });
+
+    it('直通单译零延迟：test/input/interactive/current、>80 字符、含换行与尖括号均不进批', async () => {
+        vi.useFakeTimers();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        const cases: Array<[string, Parameters<typeof makeTask>[1]]> = [
+            ['Test line', { purpose: 'test' }],
+            ['Input line', { purpose: 'input' }],
+            ['Interactive line', { priority: 'interactive' }],
+            ['Current line', { priority: 'current' }],
+            ['x'.repeat(81), { purpose: 'page' }],
+            ['line1\nline2', { purpose: 'page' }],
+            ['a < b', { purpose: 'page' }],
+        ];
+
+        for (let i = 0; i < cases.length; i++) {
+            const [text, opts] = cases[i];
+            const promise = host.translate(makeTask(text, opts));
+            // 不推进 15ms 定时器也应立即发送
+            await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(i + 1));
+            const cmd = mock.sent[i] as Extract<OffscreenCommand, { type: 'translate' }>;
+            expect(cmd.text).toBe(text);
+            mock.emit({ type: 'done', id: cmd.id, text: `译:${i}`, ms: 1, steps: 1 });
+            expect(await promise).toBe(`译:${i}`);
+        }
+    });
+
+    it('跨 batchKey（文档/标签页）与跨优先级绝不串批', async () => {
+        vi.useFakeTimers();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        const pTab1 = host.translate(makeTask('One', { owner: 'tab-1' }));
+        const pTab2 = host.translate(makeTask('Two', { owner: 'tab-2' }));
+        const pPrefetch = host.translate(makeTask('Three', { owner: 'tab-1', priority: 'prefetch' }));
+
+        await vi.advanceTimersByTimeAsync(15);
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const cmd1 = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd1.text).toBe('One');
+        mock.emit({ type: 'done', id: cmd1.id, text: '一', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
+        const cmd2 = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd2.text).toBe('Two');
+        mock.emit({ type: 'done', id: cmd2.id, text: '二', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(3));
+        const cmd3 = mock.sent[2] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd3.text).toBe('Three');
+        mock.emit({ type: 'done', id: cmd3.id, text: '三', ms: 1, steps: 1 });
+
+        expect(await Promise.all([pTab1, pTab2, pPrefetch])).toEqual(['一', '二', '三']);
+    });
+
+    it('精确取消隔离：排队或推理中单条取消不中断兄弟段，全批取消才中止 Worker', async () => {
+        vi.useFakeTimers();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        // 1) 待发队列单条取消不伤兄弟段
+        const qCtrl = new AbortController();
+        const q1 = host.translate(makeTask('Alpha', { signal: qCtrl.signal }));
+        const q2 = host.translate(makeTask('Beta'));
+        const q1Rejected = expect(q1).rejects.toThrow('移出队列');
+        await Promise.resolve();
+        qCtrl.abort(new Error('移出队列'));
+        await q1Rejected;
+
+        await vi.advanceTimersByTimeAsync(15);
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const qCmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(qCmd.text).toBe('Beta');
+        mock.emit({ type: 'done', id: qCmd.id, text: '贝塔', ms: 1, steps: 1 });
+        expect(await q2).toBe('贝塔');
+
+        // 2) 推理中单条取消不发 Worker cancel，兄弟段正常返回
+        const bCtrl1 = new AbortController();
+        const bCtrl2 = new AbortController();
+        const b1 = host.translate(makeTask('One', { signal: bCtrl1.signal }));
+        const b2 = host.translate(makeTask('Two', { signal: bCtrl2.signal }));
+        await vi.advanceTimersByTimeAsync(15);
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
+        const bCmd = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(bCmd.text).toBe('One\nTwo');
+
+        const b1Rejected = expect(b1).rejects.toThrow('只取消第一条');
+        bCtrl1.abort(new Error('只取消第一条'));
+        await b1Rejected;
+        expect(mock.sent.some(c => c.type === 'cancel')).toBe(false);
+
+        mock.emit({ type: 'done', id: bCmd.id, text: '一\n二', ms: 2, steps: 2 });
+        expect(await b2).toBe('二');
+
+        // 3) 推理中全部取消才发 Worker cancel
+        const aCtrl1 = new AbortController();
+        const aCtrl2 = new AbortController();
+        const a1 = host.translate(makeTask('Three', { signal: aCtrl1.signal }));
+        const a2 = host.translate(makeTask('Four', { signal: aCtrl2.signal }));
+        await vi.advanceTimersByTimeAsync(15);
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(3));
+        const aCmd = mock.sent[2] as Extract<OffscreenCommand, { type: 'translate' }>;
+
+        const a1Rejected = expect(a1).rejects.toThrow('取消1');
+        const a2Rejected = expect(a2).rejects.toThrow('取消2');
+        aCtrl1.abort(new Error('取消1'));
+        expect(mock.sent.some(c => c.type === 'cancel')).toBe(false);
+        aCtrl2.abort(new Error('取消2'));
+        expect(mock.sent.some(c => c.type === 'cancel' && c.id === aCmd.id)).toBe(true);
+        mock.emit({ type: 'cancelled', id: aCmd.id });
+        await Promise.all([a1Rejected, a2Rejected]);
+    });
+
+    it('拆回失败降级：批长>=4 先二分重试；二分仍失败再逐段降级单译', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        // 场景 A：4 段拆回错行 -> 二分两批各 2 段 -> 两批均成功
+        const p4 = ['S1', 'S2', 'S3', 'S4'].map(t => host.translate(makeTask(t)));
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const c4 = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(c4.text).toBe('S1\nS2\nS3\nS4');
+        mock.emit({ type: 'done', id: c4.id, text: '只有两行\n错误输出', ms: 1, steps: 2 });
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
+        const left = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(left.text).toBe('S1\nS2');
+        mock.emit({ type: 'done', id: left.id, text: '译1\n译2', ms: 1, steps: 2 });
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(3));
+        const right = mock.sent[2] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(right.text).toBe('S3\nS4');
+        mock.emit({ type: 'done', id: right.id, text: '译3\n译4', ms: 1, steps: 2 });
+        expect(await Promise.all(p4)).toEqual(['译1', '译2', '译3', '译4']);
+
+        // 场景 B：4 段失败 -> 二分仍失败 -> 逐段降级单译
+        const pFallback = ['A', 'B', 'C', 'D'].map(t => host.translate(makeTask(t)));
+        const trCmds = () => mock.sent.filter(c => c.type === 'translate') as Array<Extract<OffscreenCommand, { type: 'translate' }>>;
+
+        await vi.waitFor(() => expect(trCmds().length).toBe(4));
+        mock.emit({ type: 'done', id: trCmds()[3].id, text: '损坏', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(trCmds().length).toBe(5));
+        expect(trCmds()[4].text).toBe('A\nB');
+        mock.emit({ type: 'done', id: trCmds()[4].id, text: '仍损坏', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(trCmds().length).toBe(6));
+        expect(trCmds()[5].text).toBe('A');
+        mock.emit({ type: 'done', id: trCmds()[5].id, text: '单A', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(trCmds().length).toBe(7));
+        expect(trCmds()[6].text).toBe('B');
+        mock.emit({ type: 'done', id: trCmds()[6].id, text: '单B', ms: 1, steps: 1 });
+
+        await vi.waitFor(() => expect(trCmds().length).toBe(8));
+        expect(trCmds()[7].text).toBe('C\nD');
+        mock.emit({ type: 'done', id: trCmds()[7].id, text: '右1\n右2', ms: 1, steps: 2 });
+        expect(await Promise.all(pFallback)).toEqual(['单A', '单B', '右1', '右2']);
+    });
+
+    it('verifiedFiles 内存缓存命中跳过 missingFiles，清缓存/初始化/缺包异常时失效', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const missingSpy = vi.spyOn(store, 'missingFiles');
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        const trCmds = () => mock.sent.filter(c => c.type === 'translate') as Array<Extract<OffscreenCommand, { type: 'translate' }>>;
+        const runOne = async (text: string) => {
+            const prevCount = trCmds().length;
+            const p = host.translate(makeTask(text, { priority: 'interactive' }));
+            await vi.waitFor(() => expect(trCmds().length).toBe(prevCount + 1));
+            const last = trCmds()[prevCount];
+            mock.emit({ type: 'done', id: last.id, text: `ok:${text}`, ms: 1, steps: 1 });
+            return p;
+        };
+
+        await runOne('First');
+        expect(missingSpy).toHaveBeenCalledTimes(1);
+
+        // 命中 verifiedFiles，不再调用 missingFiles
+        await runOne('Second');
+        expect(missingSpy).toHaveBeenCalledTimes(1);
+
+        // Worker 报缺包异常 -> 清空 verifiedFiles，下次重新校验
+        const pErr = host.translate(makeTask('Third', { priority: 'interactive' }));
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(3));
+        const errCmd = (mock.sent.filter(c => c.type === 'translate') as Array<Extract<OffscreenCommand, { type: 'translate' }>>)[2];
+        mock.emit({ type: 'error', id: errCmd.id, error: 'TinyTranslate 本地模型尚未就绪（缺少：core.ttpack）' });
+        await expect(pErr).rejects.toThrow('core.ttpack');
+
+        await runOne('Fourth');
+        expect(missingSpy).toHaveBeenCalledTimes(2);
+
+        // clearCache 后清空 verifiedFiles
+        await host.clearCache();
+        await seedPair(store);
+        await runOne('Fifth');
+        expect(missingSpy).toHaveBeenCalledTimes(3);
+
+        // initialize 也会清空 verifiedFiles 重新核验
+        await host.initialize({ sources: ['en'], to: 'zh-Hans' });
+        expect(missingSpy).toHaveBeenCalledTimes(4);
+    });
+
+    it('冷启动 ensureOffscreen 期间批内部分取消重打包后仍一次拆回成功，不触发降级', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+
+        let resolveCreate!: () => void;
+        const createGate = new Promise<void>(resolve => { resolveCreate = resolve; });
+        let createEntered = false;
+        const slowBridge: OffscreenBridge = {
+            ...mock.bridge,
+            async createDocument() {
+                createEntered = true;
+                await createGate;
+                await mock.bridge.createDocument();
+            },
+        };
+        const host = new TinyTranslateHost({ store, bridge: slowBridge });
+
+        const c2 = new AbortController();
+        const p1 = host.translate(makeTask('One'));
+        const p2 = host.translate(makeTask('Two', { signal: c2.signal }));
+        const p3 = host.translate(makeTask('Three'));
+        const p4 = host.translate(makeTask('Four'));
+
+        await vi.waitFor(() => expect(createEntered).toBe(true));
+        const p2Rejected = expect(p2).rejects.toThrow('冷启动取消第2段');
+        c2.abort(new Error('冷启动取消第2段'));
+        resolveCreate();
+        await p2Rejected;
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const cmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd.text).toBe('One\nThree\nFour');
+
+        mock.emit({ type: 'done', id: cmd.id, text: '一\n三\n四', ms: 3, steps: 3 });
+        expect(await Promise.all([p1, p3, p4])).toEqual(['一', '三', '四']);
+        // 严格只发 1 次 RPC，无冗余二分或单段降级
+        expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1);
+    });
+
+    it('verifiedEpoch 防止 clearCache 前发出的 missingFiles 返回后回写脏缓存', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        let resolveFirstMissing!: (value: string[]) => void;
+        let callCount = 0;
+        const missingSpy = vi.spyOn(store, 'missingFiles').mockImplementation(async () => {
+            callCount++;
+            if (callCount === 1) {
+                return new Promise<string[]>(resolve => { resolveFirstMissing = resolve; });
+            }
+            return ['core.ttpack'];
+        });
+
+        const first = host.translate(makeTask('Stale check', { priority: 'interactive' }));
+        await vi.waitFor(() => expect(callCount).toBe(1));
+
+        // 并发触发 clearCache，递增 verifiedEpoch
+        await host.clearCache();
+        resolveFirstMissing([]);
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const cmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        mock.emit({ type: 'done', id: cmd.id, text: '旧结果', ms: 1, steps: 1 });
+        await first;
+
+        // 由于 epoch 已变化，旧 missingFiles([]) 不能回写 verifiedFiles，下次必须重新校验并报缺包
+        await expect(host.translate(makeTask('After clear', { priority: 'interactive' }))).rejects.toThrow('core.ttpack');
+        expect(missingSpy).toHaveBeenCalledTimes(2);
+    });
+
+    it('Worker 忙碌期间队列自然攒批，空闲瞬间立即 flush 不额外等 15ms', async () => {
+        vi.useFakeTimers();
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge });
+
+        const pBusy = host.translate(makeTask('Busy', { priority: 'interactive' }));
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(1));
+        const busyCmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+
+        // Worker 忙碌时进来 2 个短段（不满 4 段，未到 15ms）
+        const p1 = host.translate(makeTask('One'));
+        const p2 = host.translate(makeTask('Two'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        // Worker 完成瞬间立即 flush 成 2 段微批，不推进 fake timer
+        mock.emit({ type: 'done', id: busyCmd.id, text: '忙', ms: 1, steps: 1 });
+        expect(await pBusy).toBe('忙');
+
+        await vi.waitFor(() => expect(mock.sent.filter(c => c.type === 'translate').length).toBe(2));
+        const batchCmd = mock.sent[1] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(batchCmd.text).toBe('One\nTwo');
+        mock.emit({ type: 'done', id: batchCmd.id, text: '一\n二', ms: 2, steps: 2 });
+        expect(await Promise.all([p1, p2])).toEqual(['一', '二']);
     });
 
     it('initialize 回推下载进度并更新 getStatus；clearCache 先关 Offscreen 再清 IDB', async () => {

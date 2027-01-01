@@ -15,12 +15,14 @@ import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
 import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
 
 // 把并发上限的实时读取注入翻译队列（队列本身不 import config，保持可单测）
-// 原生翻译与本地模型逐段串行；大模型或支持微批处理的服务放行一批，由后台合并请求。
+// 原生翻译按引擎决定并发；本地下载模型放行声明的微批上限以便流水线供料；大模型或支持微批处理的云端服务放行一批，由后台合并请求。
 configureQueue(() => {
   if (servicesType.isNativeAI(config.service)) {
     return chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1;
   }
-  if (servicesType.isLocalModel(config.service)) return 1;
+  if (servicesType.isLocalModel(config.service)) {
+    return servicesType.batchSize(config.service) ?? 1;
+  }
   const batchSize = servicesType.batchSize(config.service);
   return batchSize ? Math.max(config.maxConcurrentTranslations, batchSize) : config.maxConcurrentTranslations;
 });

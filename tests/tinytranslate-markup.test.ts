@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+    TINYTRANSLATE_BATCH_LIMITS,
+    canJoinTinyTranslateBatch,
+    prepareTinyTranslateBatch,
     prepareTinyTranslateInput,
+    restoreTinyTranslateBatch,
     restoreTinyTranslateHtml,
     translateWithMarkupProtection,
 } from '@/entrypoints/providers/tinytranslate/markup';
@@ -106,5 +110,129 @@ describe('tinytranslate/markup — restoreTinyTranslateHtml 与端到端保护',
         const out = await translateWithMarkupProtection('Read ⟦1⟧⟦2⟧notes⟦/2⟧ here⟦/1⟧.', runChunk);
         expect(out).toBe('READ ⟦1⟧⟦2⟧NOTES⟦/2⟧ HERE⟦/1⟧.');
         expect(runChunk).toHaveBeenCalledTimes(4);
+    });
+});
+
+describe('tinytranslate/markup — 短段微批 nl_html 打包与拆回', () => {
+    it('导出实测最优参数常量', () => {
+        expect(TINYTRANSLATE_BATCH_LIMITS.page).toEqual({
+            maxSegments: 4,
+            maxChars: 160,
+            maxItemChars: 80,
+            delayMs: 15,
+        });
+        expect(TINYTRANSLATE_BATCH_LIMITS.subtitle).toEqual({
+            maxSegments: 2,
+            maxChars: 160,
+            maxItemChars: 80,
+            delayMs: 15,
+        });
+    });
+
+    it('canJoinTinyTranslateBatch 拦截超长、多行、尖括号、空白与嵌套/非法标记', () => {
+        expect(canJoinTinyTranslateBatch('Settings', 80)).toBe(true);
+        expect(canJoinTinyTranslateBatch('Open ⟦1⟧docs⟦/1⟧', 80)).toBe(true);
+        expect(canJoinTinyTranslateBatch('a'.repeat(80), 80)).toBe(true);
+        expect(canJoinTinyTranslateBatch('a'.repeat(81), 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('line1\nline2', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('line1\r\nline2', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('a < b', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('a > b', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('   ', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('⟦1⟧⟦2⟧nested⟦/2⟧⟦/1⟧', 80)).toBe(false);
+        expect(canJoinTinyTranslateBatch('broken ⟦1⟧open', 80)).toBe(true);
+        expect(canJoinTinyTranslateBatch('stray ⟦ bracket', 80)).toBe(false);
+    });
+
+    it('纯文本批走 isHtml=false 并保留每段首尾空白', () => {
+        const plan = prepareTinyTranslateBatch(['  Home ', 'Settings', 'Sign out\t', 'Help']);
+        expect(plan).not.toBeNull();
+        if (!plan) return;
+        expect(plan.isHtml).toBe(false);
+        expect(plan.text).toBe('Home\nSettings\nSign out\nHelp');
+
+        const restored = restoreTinyTranslateBatch(' 首页 \n设置\n退出登录\n 帮助 ', plan);
+        expect(restored).toEqual(['  首页 ', '设置', '退出登录\t', '帮助']);
+    });
+
+    it('混合 HTML 批按 m{segIdx}_{id} 隔离各段槽位并严格还原', () => {
+        const plan = prepareTinyTranslateBatch([
+            'Save',
+            'Read ⟦1⟧docs⟦/1⟧',
+            '  Go ⟦1⟧home⟦/1⟧ ⟦2⟧ ',
+        ]);
+        expect(plan).not.toBeNull();
+        if (!plan) return;
+        expect(plan.isHtml).toBe(true);
+        expect(plan.pairedCount).toBe(2);
+        expect(plan.atomicCount).toBe(1);
+        expect(plan.text).toBe(
+            'Save\nRead <a href="m1_1">docs</a>\nGo <a href="m2_1">home</a> <a href="m2_2" />',
+        );
+
+        const restored = restoreTinyTranslateBatch(
+            '保存\n阅读<a href="m1_1">文档</a>\n<a href="m2_2" /> 返回<a href="m2_1">首页</a>',
+            plan,
+        );
+        expect(restored).toEqual([
+            '保存',
+            '阅读⟦1⟧文档⟦/1⟧',
+            '  ⟦2⟧ 返回⟦1⟧首页⟦/1⟧ ',
+        ]);
+    });
+
+    it('超过整批 16 个成对或独立槽位时返回 null 以便切分', () => {
+        const makePaired = (count: number, offset: number) =>
+            Array.from({ length: count }, (_, i) => `⟦${offset + i}⟧x⟦/${offset + i}⟧`).join('');
+        const makeAtomic = (count: number, offset: number) =>
+            Array.from({ length: count }, (_, i) => `⟦${offset + i}⟧`).join('');
+
+        // 8 + 8 = 16 个成对槽位允许打包
+        const okPaired = prepareTinyTranslateBatch(
+            [makePaired(8, 1), makePaired(8, 1)],
+            { maxSegments: 4, maxChars: 500, maxItemChars: 200 },
+        );
+        expect(okPaired?.pairedCount).toBe(16);
+
+        // 8 + 9 = 17 个成对槽位超限返回 null
+        expect(prepareTinyTranslateBatch(
+            [makePaired(8, 1), makePaired(9, 1)],
+            { maxSegments: 4, maxChars: 500, maxItemChars: 200 },
+        )).toBeNull();
+
+        // 8 + 9 = 17 个独立槽位超限返回 null
+        expect(prepareTinyTranslateBatch(
+            [makeAtomic(8, 1), makeAtomic(9, 1)],
+            { maxSegments: 4, maxChars: 500, maxItemChars: 200 },
+        )).toBeNull();
+
+        // 打包后字符数超 maxChars 返回 null
+        expect(prepareTinyTranslateBatch(
+            ['a'.repeat(80), 'b'.repeat(80)],
+            { maxSegments: 4, maxChars: 160, maxItemChars: 80 },
+        )).toBeNull(); // 80 + 1('\n') + 80 = 161 > 160
+    });
+
+    it.each([
+        ['错行（少一行）', '保存\n阅读<a href="m1_1">文档</a>'],
+        ['错行（多一行）', '保存\n阅读<a href="m1_1">文档</a>\n去<a href="m2_1">首页</a>\n多余'],
+        ['空行', '保存\n   \n去<a href="m2_1">首页</a>'],
+        ['跨段标签（m1 出现在段 0）', '保存<a href="m1_1">x</a>\n阅读文档\n去<a href="m2_1">首页</a>'],
+        ['跨段标签（m2 出现在段 1）', '保存\n阅读<a href="m2_1">文档</a>\n去<a href="m1_1">首页</a>'],
+        ['跨段未闭合标签', '保存\n阅读<a href="m1_1">文档\n去<a href="m2_1">首页</a></a>'],
+        ['残余 HTML 标签', '保存\n阅读<b><a href="m1_1">文档</a></b>\n去<a href="m2_1">首页</a>'],
+        ['缺失槽位', '保存\n阅读文档\n去<a href="m2_1">首页</a>'],
+        ['重复槽位', '保存\n阅读<a href="m1_1">文档</a><a href="m1_1">文档</a>\n去<a href="m2_1">首页</a>'],
+        ['原始无前缀 href', '保存\n阅读<a href="1">文档</a>\n去<a href="m2_1">首页</a>'],
+        ['孤立尖括号', '保存 <\n阅读<a href="m1_1">文档</a>\n去<a href="m2_1">首页</a>'],
+    ])('restoreTinyTranslateBatch 校验失败返回 null：%s', (_name, bad) => {
+        const plan = prepareTinyTranslateBatch([
+            'Save',
+            'Read ⟦1⟧docs⟦/1⟧',
+            'Go ⟦1⟧home⟦/1⟧',
+        ]);
+        expect(plan).not.toBeNull();
+        if (!plan) return;
+        expect(restoreTinyTranslateBatch(bad, plan)).toBeNull();
     });
 });

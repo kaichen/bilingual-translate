@@ -1,4 +1,5 @@
 import { requestOrder } from '../../translate/priority';
+import type { RequestPriority } from '../../utils/messages';
 import type { ProviderTask } from '../request';
 import {
     formatBytesMiB,
@@ -7,7 +8,15 @@ import {
     requiredPacks,
     resolveSourceLanguage,
 } from './lang';
-import { translateWithMarkupProtection } from './markup';
+import {
+    TINYTRANSLATE_BATCH_LIMITS,
+    canJoinTinyTranslateBatch,
+    prepareTinyTranslateBatch,
+    restoreTinyTranslateBatch,
+    translateWithMarkupProtection,
+    type PreparedTinyTranslateBatch,
+    type TinyTranslateBatchLimits,
+} from './markup';
 import { packStore, TinyTranslatePackStore } from './store';
 import {
     TINYTRANSLATE_PORT_NAME,
@@ -87,12 +96,45 @@ interface PendingRpc {
     graceTimer?: ReturnType<typeof setTimeout>;
 }
 
-interface QueuedInfer {
-    req: InferRequest;
+interface QueuedDirectJob {
+    origin: string;
+    src: string;
+    tgt: string;
+    beam: number;
+    ctrlMask: number;
+    priority: RequestPriority;
     order: number;
+    signal: AbortSignal;
+    timeout?: number;
+    check: () => void;
     resolve: (text: string) => void;
     reject: (error: unknown) => void;
     cancel: () => void;
+}
+
+interface BatchItem {
+    origin: string;
+    src: string;
+    tgt: string;
+    beam: number;
+    ctrlMask: number;
+    priority: RequestPriority;
+    order: number;
+    signal: AbortSignal;
+    timeout?: number;
+    check: () => void;
+    resolve: (text: string) => void;
+    reject: (error: unknown) => void;
+    queueCancel: () => void;
+    settled: boolean;
+}
+
+interface BatchGroup {
+    key: string;
+    limits: Required<TinyTranslateBatchLimits>;
+    items: BatchItem[];
+    timer?: ReturnType<typeof setTimeout>;
+    timerExpired: boolean;
 }
 
 interface ActiveDownload {
@@ -115,6 +157,34 @@ export interface TinyTranslateHostOptions {
 const DEFAULT_IDLE_MS = 60_000;
 const DEFAULT_CANCEL_GRACE_MS = 3_000;
 
+function isMissingPackError(error: unknown): boolean {
+    const msg = error instanceof Error ? error.message : String(error ?? '');
+    return msg.includes('缺少') || msg.includes('尚未就绪') || msg.includes('.ttpack');
+}
+
+function abortReasonOf(signal: AbortSignal): unknown {
+    return signal.reason ?? new Error('翻译已取消');
+}
+
+function settleItemResolve(item: BatchItem, text: string): void {
+    if (item.settled) return;
+    try {
+        item.check();
+    } catch (error) {
+        item.settled = true;
+        item.reject(error);
+        return;
+    }
+    item.settled = true;
+    item.resolve(text);
+}
+
+function settleItemReject(item: BatchItem, error: unknown): void {
+    if (item.settled) return;
+    item.settled = true;
+    item.reject(error);
+}
+
 function phaseLabel(phase: Extract<OffscreenEvent, { type: 'downloadProgress' }>['phase']): string {
     switch (phase) {
         case 'downloading': return '正在下载';
@@ -135,7 +205,10 @@ export class TinyTranslateHost {
     private idleTimer?: ReturnType<typeof setTimeout>;
     private seq = 0;
 
-    private queue: QueuedInfer[] = [];
+    private directQueue: QueuedDirectJob[] = [];
+    private batchGroups = new Map<string, BatchGroup>();
+    private verifiedFiles = new Set<string>();
+    private verifiedEpoch = 0;
     private activeInfer = false;
     private pendingRpc: PendingRpc | null = null;
     private activeDownload: ActiveDownload | null = null;
@@ -158,11 +231,26 @@ export class TinyTranslateHost {
         }
     }
 
+    private hasPendingWork(): boolean {
+        if (this.directQueue.length > 0) return true;
+        for (const group of this.batchGroups.values()) {
+            if (group.items.length > 0) return true;
+        }
+        return false;
+    }
+
+    private clearGroupTimer(group: BatchGroup): void {
+        if (group.timer) {
+            clearTimeout(group.timer);
+            group.timer = undefined;
+        }
+    }
+
     private scheduleIdleClose(): void {
         this.clearIdleTimer();
-        if (this.activeInfer || this.queue.length > 0 || this.activeDownload || !this.port) return;
+        if (this.activeInfer || this.hasPendingWork() || this.activeDownload || !this.port) return;
         this.idleTimer = setTimeout(() => {
-            if (this.activeInfer || this.queue.length > 0 || this.activeDownload) return;
+            if (this.activeInfer || this.hasPendingWork() || this.activeDownload) return;
             void this.closeOffscreen();
         }, this.idleMs);
     }
@@ -209,6 +297,9 @@ export class TinyTranslateHost {
                 return;
             }
             case 'error': {
+                if (isMissingPackError(event.error)) {
+                    this.invalidateVerifiedFiles();
+                }
                 if (this.pendingRpc?.id !== event.id) return;
                 const rpc = this.pendingRpc;
                 this.pendingRpc = null;
@@ -296,50 +387,493 @@ export class TinyTranslateHost {
         await this.bridge.closeDocument();
     }
 
-    private enqueueInfer(req: InferRequest): Promise<string> {
+    private invalidateVerifiedFiles(): void {
+        this.verifiedEpoch++;
+        this.verifiedFiles.clear();
+    }
+
+    private async ensurePackFiles(needed: string[]): Promise<void> {
+        const unverified = needed.filter(file => !this.verifiedFiles.has(file));
+        if (unverified.length === 0) return;
+
+        const epoch = this.verifiedEpoch;
+        const missing = await this.store.missingFiles(unverified);
+        if (missing.length > 0) {
+            this.invalidateVerifiedFiles();
+            throw new Error(`TinyTranslate 本地模型尚未就绪（缺少：${missing.join('、')}），请前往设置页面下载模型`);
+        }
+        if (epoch !== this.verifiedEpoch) return;
+        for (const file of unverified) {
+            this.verifiedFiles.add(file);
+        }
+    }
+
+    private isGroupFull(group: BatchGroup): boolean {
+        const { items, limits } = group;
+        if (items.length === 0) return false;
+        if (items.length >= limits.maxSegments) return true;
+        const wholePlan = prepareTinyTranslateBatch(
+            items.map(item => item.origin),
+            limits,
+        );
+        // 有 >=2 段且整组已放不下时，说明前缀已达字符数或槽位上限，应立即 flush 前缀
+        if (!wholePlan) return items.length >= 2;
+        return wholePlan.text.length >= limits.maxChars - 1;
+    }
+
+    private takeReadyBatch(group: BatchGroup): { items: BatchItem[]; plan: PreparedTinyTranslateBatch | null } | null {
+        const candidates = group.items;
+        if (candidates.length === 0) return null;
+
+        let count = 1;
+        let bestPlan = prepareTinyTranslateBatch([candidates[0].origin], group.limits);
+        if (!bestPlan) {
+            return { items: [candidates.shift()!], plan: null };
+        }
+        while (count < candidates.length && count < group.limits.maxSegments) {
+            const nextPlan = prepareTinyTranslateBatch(
+                candidates.slice(0, count + 1).map(c => c.origin),
+                group.limits,
+            );
+            if (!nextPlan) break;
+            bestPlan = nextPlan;
+            count++;
+        }
+        return { items: candidates.splice(0, count), plan: bestPlan };
+    }
+
+    private enqueueDirectJob(jobInit: Omit<QueuedDirectJob, 'order' | 'resolve' | 'reject' | 'cancel'>): Promise<string> {
         return new Promise<string>((resolve, reject) => {
-            if (req.signal.aborted) {
-                reject(req.signal.reason ?? new Error('翻译已取消'));
+            if (jobInit.signal.aborted) {
+                reject(abortReasonOf(jobInit.signal));
                 return;
             }
-            const job: QueuedInfer = {
-                req,
-                order: requestOrder(req.priority ?? 'visible'),
+            const queueRef = this.directQueue;
+            const job: QueuedDirectJob = {
+                ...jobInit,
+                order: requestOrder(jobInit.priority),
                 resolve,
                 reject,
                 cancel() {
                     const idx = queueRef.indexOf(job);
                     if (idx >= 0) {
                         queueRef.splice(idx, 1);
-                        reject(req.signal.reason ?? new Error('翻译已取消'));
+                        reject(abortReasonOf(job.signal));
                     }
                 },
             };
-            const queueRef = this.queue;
-            req.signal.addEventListener('abort', job.cancel, { once: true });
+            job.signal.addEventListener('abort', job.cancel, { once: true });
 
-            const insertAt = this.queue.findIndex(item => item.order > job.order);
-            if (insertAt < 0) this.queue.push(job);
-            else this.queue.splice(insertAt, 0, job);
+            const insertAt = this.directQueue.findIndex(item => item.order > job.order);
+            if (insertAt < 0) this.directQueue.push(job);
+            else this.directQueue.splice(insertAt, 0, job);
 
-            this.drainQueue();
+            this.drainQueue(false);
         });
     }
 
-    private drainQueue(): void {
-        if (this.activeInfer || this.queue.length === 0) return;
-        const job = this.queue.shift()!;
-        job.req.signal.removeEventListener('abort', job.cancel);
+    private enqueueBatchItem(
+        groupKey: string,
+        limits: Required<TinyTranslateBatchLimits>,
+        init: Omit<BatchItem, 'order' | 'resolve' | 'reject' | 'queueCancel' | 'settled'>,
+    ): Promise<string> {
+        return new Promise<string>((resolve, reject) => {
+            if (init.signal.aborted) {
+                reject(abortReasonOf(init.signal));
+                return;
+            }
+            let group = this.batchGroups.get(groupKey);
+            if (!group) {
+                group = { key: groupKey, limits, items: [], timerExpired: false };
+                this.batchGroups.set(groupKey, group);
+            }
+            const groupRef = group;
+            const item: BatchItem = {
+                ...init,
+                order: requestOrder(init.priority),
+                resolve,
+                reject,
+                settled: false,
+                queueCancel: () => {
+                    const idx = groupRef.items.indexOf(item);
+                    if (idx >= 0) {
+                        groupRef.items.splice(idx, 1);
+                        if (groupRef.items.length === 0) {
+                            this.clearGroupTimer(groupRef);
+                            this.batchGroups.delete(groupKey);
+                        }
+                        settleItemReject(item, abortReasonOf(item.signal));
+                    }
+                },
+            };
+            item.signal.addEventListener('abort', item.queueCancel, { once: true });
+            group.items.push(item);
 
-        this.activeInfer = true;
-        this.clearIdleTimer();
-        void this.executeInfer(job.req)
-            .then(job.resolve, job.reject)
-            .finally(() => {
+            this.drainQueue(false);
+        });
+    }
+
+    private drainQueue(flushBacklog: boolean): void {
+        if (this.activeInfer) return;
+
+        // 清理空组并选出当前就绪且 order 最小的批组
+        let bestGroup: BatchGroup | null = null;
+        for (const [key, group] of this.batchGroups) {
+            if (group.items.length === 0) {
+                this.clearGroupTimer(group);
+                this.batchGroups.delete(key);
+                continue;
+            }
+            const ready = flushBacklog || group.timerExpired || this.isGroupFull(group);
+            if (!ready) continue;
+            if (!bestGroup || group.items[0].order < bestGroup.items[0].order) {
+                bestGroup = group;
+            }
+        }
+
+        const nextDirect = this.directQueue[0] ?? null;
+
+        if (nextDirect && (!bestGroup || nextDirect.order <= bestGroup.items[0].order)) {
+            this.directQueue.shift();
+            nextDirect.signal.removeEventListener('abort', nextDirect.cancel);
+
+            this.activeInfer = true;
+            this.clearIdleTimer();
+            void this.runDirectJob(nextDirect).finally(() => {
                 this.activeInfer = false;
-                if (this.queue.length > 0) this.drainQueue();
+                if (this.hasPendingWork()) this.drainQueue(true);
                 else this.scheduleIdleClose();
             });
+            return;
+        }
+
+        if (bestGroup) {
+            this.clearGroupTimer(bestGroup);
+            bestGroup.timerExpired = false;
+            const picked = this.takeReadyBatch(bestGroup);
+            if (bestGroup.items.length === 0) {
+                this.batchGroups.delete(bestGroup.key);
+            }
+            if (!picked) {
+                this.drainQueue(flushBacklog);
+                return;
+            }
+            for (const item of picked.items) {
+                item.signal.removeEventListener('abort', item.queueCancel);
+            }
+
+            this.activeInfer = true;
+            this.clearIdleTimer();
+            void this.runBatchWithFallback(picked.items, picked.plan, bestGroup.limits).finally(() => {
+                this.activeInfer = false;
+                if (this.hasPendingWork()) this.drainQueue(true);
+                else this.scheduleIdleClose();
+            });
+            return;
+        }
+
+        // 无立即可发任务：为所有非空且尚未开启聚合窗的组启动 delayMs 聚合定时器
+        for (const group of this.batchGroups.values()) {
+            if (group.items.length === 0 || group.timer || group.timerExpired) continue;
+            group.timer = setTimeout(() => {
+                group.timer = undefined;
+                group.timerExpired = true;
+                this.drainQueue(false);
+            }, group.limits.delayMs);
+        }
+    }
+
+    private async runDirectJob(job: QueuedDirectJob): Promise<void> {
+        try {
+            const result = await translateWithMarkupProtection(job.origin, (chunk, isHtml) =>
+                this.executeInfer({
+                    src: job.src,
+                    tgt: job.tgt,
+                    text: chunk,
+                    isHtml,
+                    beam: job.beam,
+                    ctrlMask: job.ctrlMask,
+                    priority: job.priority,
+                    signal: job.signal,
+                    timeout: job.timeout,
+                    check: job.check,
+                }),
+            );
+            job.check();
+            job.resolve(result);
+        } catch (error) {
+            job.reject(error);
+        }
+    }
+
+    private async runSingleItem(item: BatchItem): Promise<void> {
+        if (item.settled) return;
+        if (item.signal.aborted) {
+            settleItemReject(item, abortReasonOf(item.signal));
+            return;
+        }
+        try {
+            item.check();
+            const result = await translateWithMarkupProtection(item.origin, (chunk, isHtml) =>
+                this.executeInfer({
+                    src: item.src,
+                    tgt: item.tgt,
+                    text: chunk,
+                    isHtml,
+                    beam: item.beam,
+                    ctrlMask: item.ctrlMask,
+                    priority: item.priority,
+                    signal: item.signal,
+                    timeout: item.timeout,
+                    check: item.check,
+                }),
+            );
+            settleItemResolve(item, result);
+        } catch (error) {
+            settleItemReject(item, error);
+        }
+    }
+
+    private filterAliveItems(items: BatchItem[]): BatchItem[] {
+        const alive: BatchItem[] = [];
+        for (const item of items) {
+            if (item.settled) continue;
+            if (item.signal.aborted) {
+                settleItemReject(item, abortReasonOf(item.signal));
+                continue;
+            }
+            try {
+                item.check();
+                alive.push(item);
+            } catch (error) {
+                settleItemReject(item, error);
+            }
+        }
+        return alive;
+    }
+
+    private async executeBatchRpc(
+        items: BatchItem[],
+        plan: PreparedTinyTranslateBatch,
+    ): Promise<{ status: 'done'; text: string; items: BatchItem[]; plan: PreparedTinyTranslateBatch } | { status: 'handled' }> {
+        let port: OffscreenPortLike;
+        try {
+            port = await this.ensureOffscreen();
+        } catch (error) {
+            for (const item of items) settleItemReject(item, error);
+            return { status: 'handled' };
+        }
+
+        // ensureOffscreen 异步等待期间若已有部分/全部取消，先剔除已取消项避免无效计算
+        const alive = this.filterAliveItems(items);
+        if (alive.length === 0) return { status: 'handled' };
+        if (alive.length === 1) {
+            await this.runSingleItem(alive[0]);
+            return { status: 'handled' };
+        }
+        if (alive.length !== items.length) {
+            // 仍有多项存活，按存活项重打包后再发，并将新 items/plan 一并返回给调用方拆回
+            const repacked = prepareTinyTranslateBatch(alive.map(a => a.origin), {
+                maxSegments: alive.length,
+                maxChars: Number.POSITIVE_INFINITY,
+                maxItemChars: Number.POSITIVE_INFINITY,
+            });
+            if (!repacked) {
+                for (const item of alive) await this.runSingleItem(item);
+                return { status: 'handled' };
+            }
+            return this.sendBatchRpc(port, alive, repacked);
+        }
+
+        return this.sendBatchRpc(port, items, plan);
+    }
+
+    private sendBatchRpc(
+        port: OffscreenPortLike,
+        items: BatchItem[],
+        plan: PreparedTinyTranslateBatch,
+    ): Promise<{ status: 'done'; text: string; items: BatchItem[]; plan: PreparedTinyTranslateBatch } | { status: 'handled' }> {
+        const id = this.nextId('tr');
+        const first = items[0];
+
+        return new Promise((resolve) => {
+            let rpcSettled = false;
+            let remaining = items.length;
+            let cancelSent = false;
+            const timeoutTimers: Array<ReturnType<typeof setTimeout> | undefined> = new Array(items.length);
+            const abortListeners: Array<() => void> = new Array(items.length);
+
+            const cleanupItem = (idx: number) => {
+                if (timeoutTimers[idx]) {
+                    clearTimeout(timeoutTimers[idx]);
+                    timeoutTimers[idx] = undefined;
+                }
+                items[idx].signal.removeEventListener('abort', abortListeners[idx]);
+            };
+
+            const cleanupAll = () => {
+                for (let i = 0; i < items.length; i++) cleanupItem(i);
+                if (this.pendingRpc?.id === id) {
+                    if (this.pendingRpc.graceTimer) clearTimeout(this.pendingRpc.graceTimer);
+                    this.pendingRpc = null;
+                }
+            };
+
+            const finishDone = (text: string) => {
+                if (rpcSettled) return;
+                rpcSettled = true;
+                cleanupAll();
+                if (remaining === 0) {
+                    resolve({ status: 'handled' });
+                } else {
+                    resolve({ status: 'done', text, items, plan });
+                }
+            };
+
+            const finishFailAll = (error: unknown) => {
+                if (rpcSettled) return;
+                rpcSettled = true;
+                cleanupAll();
+                for (const item of items) settleItemReject(item, error);
+                resolve({ status: 'handled' });
+            };
+
+            const handleItemCancel = (idx: number, reason: unknown) => {
+                const item = items[idx];
+                if (item.settled || rpcSettled) return;
+                cleanupItem(idx);
+                settleItemReject(item, reason);
+                remaining--;
+
+                // 精确取消隔离：仅当本批所有项均已取消时才向 Offscreen 发送 cancel
+                if (remaining > 0 || cancelSent) return;
+                cancelSent = true;
+                try {
+                    port.postMessage({ type: 'cancel', id });
+                } catch {
+                    finishFailAll(reason);
+                    return;
+                }
+                if (this.pendingRpc?.id === id && !this.pendingRpc.graceTimer) {
+                    this.pendingRpc.graceTimer = setTimeout(() => {
+                        if (!rpcSettled && this.pendingRpc?.id === id) {
+                            finishFailAll(reason);
+                            void this.closeOffscreen();
+                        }
+                    }, this.cancelGraceMs);
+                }
+            };
+
+            this.pendingRpc = {
+                id,
+                resolve: finishDone,
+                reject: finishFailAll,
+            };
+
+            for (let i = 0; i < items.length; i++) {
+                const item = items[i];
+                const listener = () => handleItemCancel(i, abortReasonOf(item.signal));
+                abortListeners[i] = listener;
+                item.signal.addEventListener('abort', listener, { once: true });
+                if (item.timeout && item.timeout > 0) {
+                    timeoutTimers[i] = setTimeout(() => {
+                        handleItemCancel(i, new Error('TinyTranslate 本地翻译请求超时'));
+                    }, item.timeout);
+                }
+            }
+
+            try {
+                port.postMessage({
+                    type: 'translate',
+                    id,
+                    src: first.src,
+                    tgt: first.tgt,
+                    text: plan.text,
+                    isHtml: plan.isHtml,
+                    beam: first.beam,
+                    ctrlMask: first.ctrlMask,
+                });
+            } catch (error) {
+                finishFailAll(error);
+            }
+        });
+    }
+
+    private async runHalfBatch(items: BatchItem[], limits: Required<TinyTranslateBatchLimits>): Promise<void> {
+        const alive = this.filterAliveItems(items);
+        if (alive.length === 0) return;
+        if (alive.length === 1) {
+            await this.runSingleItem(alive[0]);
+            return;
+        }
+        const halfPlan = prepareTinyTranslateBatch(alive.map(item => item.origin), limits);
+        if (!halfPlan) {
+            for (const item of alive) await this.runSingleItem(item);
+            return;
+        }
+        const res = await this.executeBatchRpc(alive, halfPlan);
+        if (res.status !== 'done') return;
+
+        const restored = restoreTinyTranslateBatch(res.text, res.plan);
+        if (restored !== null) {
+            for (let i = 0; i < res.items.length; i++) {
+                settleItemResolve(res.items[i], restored[i]);
+            }
+            return;
+        }
+        // 二分后仍拆回失败，逐段降级走单段保护翻译
+        for (const item of this.filterAliveItems(res.items)) {
+            await this.runSingleItem(item);
+        }
+    }
+
+    private async runBatchWithFallback(
+        items: BatchItem[],
+        plan: PreparedTinyTranslateBatch | null,
+        limits: Required<TinyTranslateBatchLimits>,
+    ): Promise<void> {
+        if (items.length === 1 || !plan) {
+            for (const item of items) await this.runSingleItem(item);
+            return;
+        }
+
+        const alive = this.filterAliveItems(items);
+        if (alive.length === 0) return;
+        if (alive.length === 1) {
+            await this.runSingleItem(alive[0]);
+            return;
+        }
+
+        const activePlan = alive.length === items.length
+            ? plan
+            : prepareTinyTranslateBatch(alive.map(item => item.origin), limits);
+        if (!activePlan) {
+            for (const item of alive) await this.runSingleItem(item);
+            return;
+        }
+
+        const res = await this.executeBatchRpc(alive, activePlan);
+        if (res.status !== 'done') return;
+
+        const restored = restoreTinyTranslateBatch(res.text, res.plan);
+        if (restored !== null) {
+            for (let i = 0; i < res.items.length; i++) {
+                settleItemResolve(res.items[i], restored[i]);
+            }
+            return;
+        }
+
+        // 拆回失败精准降级：批长 >= 4 先二分拆成两批重试；<= 3 直接逐段单译
+        const remaining = this.filterAliveItems(res.items);
+        if (remaining.length >= 4) {
+            const mid = Math.floor(remaining.length / 2);
+            await this.runHalfBatch(remaining.slice(0, mid), limits);
+            await this.runHalfBatch(remaining.slice(mid), limits);
+            return;
+        }
+        for (const item of remaining) {
+            await this.runSingleItem(item);
+        }
     }
 
     private async executeInfer(req: InferRequest): Promise<string> {
@@ -439,28 +973,57 @@ export class TinyTranslateHost {
         const resolved = resolveSourceLanguage(task.origin, task.route.sources, task.route.to);
         if (resolved.skip) return task.origin;
 
-        // 翻译期绝不静默下载模型，且缺包时零 Offscreen 冷启动直接抛出清晰中文引导错误。
+        // 翻译期绝不静默下载模型；已校验文件命中内存缓存 0ms 跳过 IDB，缺包时零 Offscreen 冷启动直接报错。
         const needed = requiredPackFiles([resolved.source], task.route.to);
-        const missing = await this.store.missingFiles(needed);
-        if (missing.length > 0) {
-            throw new Error(`TinyTranslate 本地模型尚未就绪（缺少：${missing.join('、')}），请前往设置页面下载模型`);
-        }
+        await this.ensurePackFiles(needed);
 
+        const limits = task.purpose === 'subtitle'
+            ? TINYTRANSLATE_BATCH_LIMITS.subtitle
+            : TINYTRANSLATE_BATCH_LIMITS.page;
         const beam = task.purpose === 'subtitle' ? 1 : 2;
-        return translateWithMarkupProtection(task.origin, (chunk, isHtml) =>
-            this.enqueueInfer({
+        const bypassBatch =
+            task.purpose === 'test' ||
+            task.purpose === 'input' ||
+            task.priority === 'interactive' ||
+            task.priority === 'current' ||
+            task.origin.length > limits.maxItemChars ||
+            task.origin.includes('\n') ||
+            !canJoinTinyTranslateBatch(task.origin, limits.maxItemChars) ||
+            prepareTinyTranslateBatch([task.origin], limits) === null;
+
+        if (bypassBatch) {
+            return this.enqueueDirectJob({
+                origin: task.origin,
                 src: resolved.source,
                 tgt: resolved.target,
-                text: chunk,
-                isHtml,
                 beam,
                 ctrlMask: resolved.ctrlMask,
                 priority: task.priority,
                 signal: task.signal,
                 timeout: task.timeout,
                 check: task.check,
-            }),
-        );
+            });
+        }
+
+        const groupKey = JSON.stringify([
+            task.batchKey,
+            resolved.source,
+            resolved.target,
+            resolved.ctrlMask,
+            beam,
+            task.priority,
+        ]);
+        return this.enqueueBatchItem(groupKey, limits, {
+            origin: task.origin,
+            src: resolved.source,
+            tgt: resolved.target,
+            beam,
+            ctrlMask: resolved.ctrlMask,
+            priority: task.priority,
+            signal: task.signal,
+            timeout: task.timeout,
+            check: task.check,
+        });
     }
 
     private settingsKey(settings: LocalModelSettings): string {
@@ -500,6 +1063,7 @@ export class TinyTranslateHost {
             throw new Error('另一个 TinyTranslate 模型下载任务正在进行，请等待完成');
         }
 
+        this.invalidateVerifiedFiles();
         const allPacks = requiredPacks(settings.sources, settings.to);
         const missing = new Set(await this.store.missingFiles(allPacks.map(p => p.file)));
         const toDownload: PackRequirement[] = allPacks.filter(p => missing.has(p.file));
@@ -553,6 +1117,7 @@ export class TinyTranslateHost {
     }
 
     async clearCache(): Promise<void> {
+        this.invalidateVerifiedFiles();
         if (this.activeDownload && this.port) {
             try {
                 this.port.postMessage({ type: 'cancelDownload', id: this.activeDownload.id });

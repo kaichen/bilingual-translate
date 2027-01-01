@@ -66,6 +66,10 @@ describe("providers — 视频字幕只用机器翻译", () => {
 });
 
 describe("providers — 本地模型能力派生", () => {
+    it("servicesType.batchSize 锁定 tinytranslate 微批上限为 4", () => {
+        expect(servicesType.batchSize(services.tinytranslate)).toBe(4);
+    });
+
     it("isLocalModel 与 isOnDevice 精确区分本地下载模型与原生 AI", () => {
         expect(servicesType.isLocalModel(services.tinytranslate)).toBe(true);
         expect(servicesType.isNativeAI(services.tinytranslate)).toBe(false);

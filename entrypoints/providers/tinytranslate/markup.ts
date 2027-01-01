@@ -11,6 +11,53 @@ const MARKER_TOKEN_RE = /⟦(\/?)(\d+)⟧/g;
 const MARKER_SPLIT_RE = /(⟦\/?\d+⟧)/g;
 const EXACT_MARKER_RE = /^⟦\/?\d+⟧$/;
 const ANCHOR_TOKEN_RE = /<a href="(\d+)"(?:\s*\/>|>)|<\/a>/g;
+const BATCH_ANCHOR_TOKEN_RE = /<a href="m(\d+)_(\d+)"(?:\s*\/>|>)|<\/a>/g;
+
+export interface TinyTranslateBatchLimits {
+    maxSegments: number;
+    maxChars: number;
+    maxItemChars: number;
+    delayMs?: number;
+}
+
+export const TINYTRANSLATE_BATCH_LIMITS = {
+    page: {
+        maxSegments: 4,
+        maxChars: 160,
+        maxItemChars: 80,
+        delayMs: 15,
+    },
+    subtitle: {
+        maxSegments: 2,
+        maxChars: 160,
+        maxItemChars: 80,
+        delayMs: 15,
+    },
+} as const satisfies Record<'page' | 'subtitle', Required<TinyTranslateBatchLimits>>;
+
+export interface BatchSegmentPlan {
+    index: number;
+    leading: string;
+    trailing: string;
+    pairedIds: ReadonlySet<string>;
+    atomicIds: ReadonlySet<string>;
+    hasMarkers: boolean;
+}
+
+export interface PreparedTinyTranslateBatch {
+    text: string;
+    isHtml: boolean;
+    segments: BatchSegmentPlan[];
+    pairedCount: number;
+    atomicCount: number;
+}
+
+const EMPTY_ID_SET: ReadonlySet<string> = new Set();
+
+function splitEdgeWhitespace(text: string): { leading: string; core: string; trailing: string } {
+    const match = /^(\s*)([\s\S]*?)(\s*)$/.exec(text)!;
+    return { leading: match[1], core: match[2], trailing: match[3] };
+}
 
 export type PreparedMarkup =
     | { mode: 'plain'; text: string }
@@ -48,11 +95,38 @@ function splitToParts(text: string): MarkupPart[] {
     return parts;
 }
 
-export function prepareTinyTranslateInput(text: string): PreparedMarkup {
-    if (!text.includes('⟦') && !text.includes('⟧')) {
-        return { mode: 'plain', text };
+function buildFlatHtml(
+    text: string,
+    tokens: Array<{ index: number; end: number; closing: boolean; id: string }>,
+    pairedIds: ReadonlySet<string>,
+    formatId: (id: string) => string,
+): { html: string; expectedOrder: string[] } {
+    let html = '';
+    let pos = 0;
+    const expectedOrder: string[] = [];
+    for (const tok of tokens) {
+        html += text.slice(pos, tok.index);
+        const mappedId = formatId(tok.id);
+        if (tok.closing) {
+            html += '</a>';
+        } else if (pairedIds.has(tok.id)) {
+            html += `<a href="${mappedId}">`;
+            expectedOrder.push(`open:${tok.id}`);
+        } else {
+            html += `<a href="${mappedId}" />`;
+            expectedOrder.push(`atomic:${tok.id}`);
+        }
+        pos = tok.end;
     }
+    html += text.slice(pos);
+    return { html, expectedOrder };
+}
 
+function parseFlatMarkup(text: string): {
+    tokens: Array<{ index: number; end: number; closing: boolean; id: string; raw: string }>;
+    pairedIds: Set<string>;
+    atomicIds: Set<string>;
+} | null {
     const tokens: Array<{ index: number; end: number; closing: boolean; id: string; raw: string }> = [];
     let cursor = 0;
     let proseHasAngle = false;
@@ -79,7 +153,7 @@ export function prepareTinyTranslateInput(text: string): PreparedMarkup {
 
     // 异常括号或正文包含 < / > 时直接走切段纯文本，避免 HTML 解析错乱或标签泄漏
     if (tokens.length === 0 || hasStrayBracket || proseHasAngle) {
-        return { mode: 'segmented', parts: splitToParts(text) };
+        return null;
     }
 
     // 统计每个 id 的开/闭出现情况
@@ -94,85 +168,64 @@ export function prepareTinyTranslateInput(text: string): PreparedMarkup {
     const pairedIds = new Set<string>();
     const atomicIds = new Set<string>();
     let activeOpen: string | null = null;
-    let canUseHtml = true;
 
     for (const [id, count] of openCount) {
         const closes = closeCount.get(id) ?? 0;
-        if (count !== 1 || closes > 1) {
-            canUseHtml = false;
-            break;
-        }
+        if (count !== 1 || closes > 1) return null;
         if (closes === 1) pairedIds.add(id);
         else atomicIds.add(id);
     }
-    if (canUseHtml) {
-        for (const [id, count] of closeCount) {
-            if (count !== 1 || !openCount.has(id)) {
-                canUseHtml = false;
-                break;
-            }
-        }
+    for (const [id, count] of closeCount) {
+        if (count !== 1 || !openCount.has(id)) return null;
     }
-    if (canUseHtml && (pairedIds.size > MAX_PAIRED_SLOTS || atomicIds.size > MAX_ATOMIC_SLOTS)) {
-        canUseHtml = false;
+    if (pairedIds.size > MAX_PAIRED_SLOTS || atomicIds.size > MAX_ATOMIC_SLOTS) {
+        return null;
     }
 
-    if (canUseHtml) {
-        for (const tok of tokens) {
-            if (tok.closing) {
-                if (activeOpen !== tok.id) {
-                    canUseHtml = false;
-                    break;
-                }
-                activeOpen = null;
-            } else if (pairedIds.has(tok.id)) {
-                // 不允许任何嵌套（含成对内嵌成对）
-                if (activeOpen !== null) {
-                    canUseHtml = false;
-                    break;
-                }
-                activeOpen = tok.id;
-            } else {
-                // 不允许在成对标签内嵌独立原子占位符（保持严格扁平，避免模型错位）
-                if (activeOpen !== null) {
-                    canUseHtml = false;
-                    break;
-                }
-            }
+    for (const tok of tokens) {
+        if (tok.closing) {
+            if (activeOpen !== tok.id) return null;
+            activeOpen = null;
+        } else if (pairedIds.has(tok.id)) {
+            // 不允许任何嵌套（含成对内嵌成对）
+            if (activeOpen !== null) return null;
+            activeOpen = tok.id;
+        } else {
+            // 不允许在成对标签内嵌独立原子占位符（保持严格扁平，避免模型错位）
+            if (activeOpen !== null) return null;
         }
-        if (activeOpen !== null) canUseHtml = false;
+    }
+    if (activeOpen !== null) return null;
+
+    return { tokens, pairedIds, atomicIds };
+}
+
+export function prepareTinyTranslateInput(text: string): PreparedMarkup {
+    if (!text.includes('⟦') && !text.includes('⟧')) {
+        return { mode: 'plain', text };
     }
 
-    if (!canUseHtml) {
+    const parsed = parseFlatMarkup(text);
+    if (!parsed) {
         return { mode: 'segmented', parts: splitToParts(text) };
     }
 
-    // 生成扁平 Telegram HTML 锚点
-    let html = '';
-    let pos = 0;
-    const expectedOrder: string[] = [];
-    for (const tok of tokens) {
-        html += text.slice(pos, tok.index);
-        if (tok.closing) {
-            html += '</a>';
-        } else if (pairedIds.has(tok.id)) {
-            html += `<a href="${tok.id}">`;
-            expectedOrder.push(`open:${tok.id}`);
-        } else {
-            html += `<a href="${tok.id}" />`;
-            expectedOrder.push(`atomic:${tok.id}`);
-        }
-        pos = tok.end;
-    }
-    html += text.slice(pos);
-
-    return { mode: 'html', html, pairedIds, atomicIds, expectedOrder };
+    const { html, expectedOrder } = buildFlatHtml(text, parsed.tokens, parsed.pairedIds, (id) => id);
+    return {
+        mode: 'html',
+        html,
+        pairedIds: parsed.pairedIds,
+        atomicIds: parsed.atomicIds,
+        expectedOrder,
+    };
 }
 
-// 严格栈式还原模型输出的 HTML，校验所有槽位唯一匹配且无任何残留 HTML / 尖括号。
-export function restoreTinyTranslateHtml(
+function restoreAnchors(
     translatedHtml: string,
-    plan: Extract<PreparedMarkup, { mode: 'html' }>,
+    tokenRe: RegExp,
+    parseId: (match: RegExpExecArray) => string | null,
+    pairedIds: ReadonlySet<string>,
+    atomicIds: ReadonlySet<string>,
 ): string | null {
     const usedPairedOpen = new Set<string>();
     const usedPairedClose = new Set<string>();
@@ -182,9 +235,9 @@ export function restoreTinyTranslateHtml(
     let out = '';
     let cursor = 0;
 
-    ANCHOR_TOKEN_RE.lastIndex = 0;
+    tokenRe.lastIndex = 0;
     let match: RegExpExecArray | null;
-    while ((match = ANCHOR_TOKEN_RE.exec(translatedHtml)) !== null) {
+    while ((match = tokenRe.exec(translatedHtml)) !== null) {
         const plain = translatedHtml.slice(cursor, match.index);
         if (plain.includes('<') || plain.includes('>') || plain.includes('⟦') || plain.includes('⟧')) {
             return null;
@@ -198,13 +251,13 @@ export function restoreTinyTranslateHtml(
             usedPairedClose.add(top);
             out += `⟦/${top}⟧`;
         } else if (raw.endsWith('/>')) {
-            const id = match[1];
-            if (!plan.atomicIds.has(id) || usedAtomic.has(id) || stack.length > 0) return null;
+            const id = parseId(match);
+            if (!id || !atomicIds.has(id) || usedAtomic.has(id) || stack.length > 0) return null;
             usedAtomic.add(id);
             out += `⟦${id}⟧`;
         } else {
-            const id = match[1];
-            if (!plan.pairedIds.has(id) || usedPairedOpen.has(id)) return null;
+            const id = parseId(match);
+            if (!id || !pairedIds.has(id) || usedPairedOpen.has(id)) return null;
             // 还原后也必须保持扁平无嵌套
             if (stack.length > 0) return null;
             usedPairedOpen.add(id);
@@ -222,11 +275,134 @@ export function restoreTinyTranslateHtml(
 
     if (
         stack.length !== 0 ||
-        usedPairedOpen.size !== plan.pairedIds.size ||
-        usedPairedClose.size !== plan.pairedIds.size ||
-        usedAtomic.size !== plan.atomicIds.size
+        usedPairedOpen.size !== pairedIds.size ||
+        usedPairedClose.size !== pairedIds.size ||
+        usedAtomic.size !== atomicIds.size
     ) {
         return null;
+    }
+
+    return out;
+}
+
+// 严格栈式还原模型输出的 HTML，校验所有槽位唯一匹配且无任何残留 HTML / 尖括号。
+export function restoreTinyTranslateHtml(
+    translatedHtml: string,
+    plan: Extract<PreparedMarkup, { mode: 'html' }>,
+): string | null {
+    return restoreAnchors(
+        translatedHtml,
+        ANCHOR_TOKEN_RE,
+        (match) => match[1],
+        plan.pairedIds,
+        plan.atomicIds,
+    );
+}
+
+// 判定单段文本是否可进入短段微批（nl_html 协议）。
+export function canJoinTinyTranslateBatch(
+    text: string,
+    maxItemChars: number = TINYTRANSLATE_BATCH_LIMITS.page.maxItemChars,
+): boolean {
+    if (!text || !text.trim()) return false;
+    if (text.length > maxItemChars) return false;
+    if (text.includes('\n') || text.includes('\r')) return false;
+    if (text.includes('<') || text.includes('>')) return false;
+    if (!text.includes('⟦') && !text.includes('⟧')) return true;
+    return parseFlatMarkup(text) !== null;
+}
+
+// 将多段单行短文本打包为 nl_html 批请求；超出段数/字符数/16槽限制或含不可合批段时返回 null。
+export function prepareTinyTranslateBatch(
+    texts: string[],
+    limits: TinyTranslateBatchLimits = TINYTRANSLATE_BATCH_LIMITS.page,
+): PreparedTinyTranslateBatch | null {
+    if (texts.length === 0 || texts.length > limits.maxSegments) return null;
+
+    const segments: BatchSegmentPlan[] = [];
+    const payloadLines: string[] = [];
+    let isHtml = false;
+    let pairedCount = 0;
+    let atomicCount = 0;
+
+    for (let i = 0; i < texts.length; i++) {
+        const text = texts[i];
+        if (!canJoinTinyTranslateBatch(text, limits.maxItemChars)) return null;
+
+        const { leading, core, trailing } = splitEdgeWhitespace(text);
+        if (!core.includes('⟦') && !core.includes('⟧')) {
+            segments.push({
+                index: i,
+                leading,
+                trailing,
+                pairedIds: EMPTY_ID_SET,
+                atomicIds: EMPTY_ID_SET,
+                hasMarkers: false,
+            });
+            payloadLines.push(core);
+            continue;
+        }
+
+        const parsed = parseFlatMarkup(core);
+        if (!parsed) return null;
+        pairedCount += parsed.pairedIds.size;
+        atomicCount += parsed.atomicIds.size;
+        if (pairedCount > MAX_PAIRED_SLOTS || atomicCount > MAX_ATOMIC_SLOTS) return null;
+
+        isHtml = true;
+        const { html } = buildFlatHtml(core, parsed.tokens, parsed.pairedIds, (id) => `m${i}_${id}`);
+        segments.push({
+            index: i,
+            leading,
+            trailing,
+            pairedIds: parsed.pairedIds,
+            atomicIds: parsed.atomicIds,
+            hasMarkers: true,
+        });
+        payloadLines.push(html);
+    }
+
+    const text = payloadLines.join('\n');
+    if (text.length > limits.maxChars) return null;
+
+    return { text, isHtml, segments, pairedCount, atomicCount };
+}
+
+// 严格按行拆回并还原 nl_html 微批结果；任何校验不通过返回 null 触发降级。
+export function restoreTinyTranslateBatch(
+    translated: string,
+    plan: PreparedTinyTranslateBatch,
+): string[] | null {
+    if (!translated || plan.segments.length === 0) return null;
+
+    const lines = translated.split('\n');
+    if (lines.length !== plan.segments.length) return null;
+
+    const out: string[] = [];
+    for (let i = 0; i < plan.segments.length; i++) {
+        const seg = plan.segments[i];
+        const line = lines[i];
+        const trimmed = line.trim();
+        if (!trimmed) return null;
+
+        if (!plan.isHtml) {
+            if (trimmed.includes('⟦') || trimmed.includes('⟧')) return null;
+            out.push(seg.leading + trimmed + seg.trailing);
+            continue;
+        }
+
+        const restored = restoreAnchors(
+            trimmed,
+            BATCH_ANCHOR_TOKEN_RE,
+            (match) => (Number(match[1]) === seg.index ? match[2] : null),
+            seg.pairedIds,
+            seg.atomicIds,
+        );
+        if (restored === null) return null;
+
+        const core = restored.trim();
+        if (!core) return null;
+        out.push(seg.leading + core + seg.trailing);
     }
 
     return out;

@@ -153,6 +153,24 @@ describe('Chrome 翻译管线', () => {
         await Promise.all([n1Rejected, n2Rejected]);
     });
 
+    it('tinytranslate 队列并发放行 4 个在途请求以便后台微批供料', async () => {
+        config.service = services.tinytranslate;
+        const resolvers: Array<(value: unknown) => void> = [];
+        send.mockImplementation(() => new Promise(resolve => { resolvers.push(resolve); }));
+
+        const tasks = Array.from({ length: 5 }, (_, i) =>
+            translateText(`Item ${i + 1}`, '', { useCache: false }),
+        );
+        expect(send).toHaveBeenCalledTimes(4);
+
+        resolvers.shift()!({ success: true, result: '译文 1' });
+        expect(await tasks[0]).toBe('译文 1');
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(5));
+
+        resolvers.forEach((resolve, idx) => resolve({ success: true, result: `译文 ${idx + 2}` }));
+        expect(await Promise.all(tasks.slice(1))).toEqual(['译文 2', '译文 3', '译文 4', '译文 5']);
+    });
+
     it('关闭缓存后不访问网站存储，也不向后台请求缓存', async () => {
         send.mockResolvedValue({ success: true, result: '成功译文' });
         const forbidden = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('禁止访问'); });

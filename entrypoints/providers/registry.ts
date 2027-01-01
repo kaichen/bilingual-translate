@@ -32,7 +32,7 @@ export const PROVIDERS: Provider[] = [
     {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
     {name: services.google, kind: "machine", needs: [], bilingualOnly: true, batchSize: 15},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
-    {name: services.tinytranslate, kind: "machine", needs: ["localModel"]},
+    {name: services.tinytranslate, kind: "machine", needs: ["localModel"], batchSize: 4},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
 

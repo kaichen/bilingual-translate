@@ -1,0 +1,162 @@
+--- a/src/kernels.rs
++++ b/src/kernels.rs
+@@ -251,4 +251,6 @@
+ pub fn f32_slice_to_f16(src: &[f32], dst: &mut [u16]) {
+     debug_assert_eq!(src.len(), dst.len());
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    if src.len() >= 4 { return wasm_simd::pack(src, dst); }
+     #[cfg(target_arch = "aarch64")]
+     unsafe {
+@@ -1342,4 +1344,7 @@
+
+ impl Quant4 {
++    // relaxed dot 使用无符号权重。打包时一次翻转两个半字节的符号位。
++    const BIAS: u8 = if cfg!(all(target_arch = "wasm32", target_feature = "relaxed-simd")) { 0x88 } else { 0 };
++
+     #[inline(always)]
+     fn place(o: usize, kk: usize) -> (usize, bool) {
+@@ -1444,4 +1449,5 @@
+         }
+         pack_range(0, &mut w, &mut s);
++        for b in &mut w { *b ^= Self::BIAS; }
+         Ok(Self { n, k, group, scale_mul: 1.0 / 16.0, i8mm_layout, w, s })
+     }
+@@ -1542,4 +1548,5 @@
+         }
+         pack_range(0, &mut w, &mut s);
++        for b in &mut w { *b ^= Self::BIAS; }
+         Ok(Self { n, k, group, scale_mul: 1.0 / 32.0, i8mm_layout, w, s })
+     }
+@@ -1565,5 +1572,5 @@
+                     let base = (kk / 16) * 64 + o_off;
+                     for l in 0..8 {
+-                        let b = wp[base + l];
++                        let b = wp[base + l] ^ Self::BIAS;
+                         out[kk + l] = (((b << 4) as i8) as f32) * sc;
+                         out[kk + 8 + l] = (((b & 0xF0) as i8) as f32) * sc;
+@@ -1579,5 +1586,5 @@
+             for kk in k0..k0 + self.group {
+                 let (bi, hi) = Self::place(o, kk);
+-                let b = wp[bi];
++                let b = wp[bi] ^ Self::BIAS;
+                 let v = (if hi { b & 0xF0 } else { b << 4 }) as i8; // signed * 16
+                 out[kk] = (v as f32) * sc;
+@@ -1633,5 +1640,5 @@
+                                 let mut s0 = 0.0f32;
+                                 for l in 0..4 {
+-                                    let b = wp[p0 + l];
++                                    let b = wp[p0 + l] ^ Self::BIAS;
+                                     let lo = ((b << 4) as i8) as f32;
+                                     let hi = ((b & 0xF0) as i8) as f32;
+@@ -2162,5 +2169,5 @@
+                                 let mut s0 = 0i32;
+                                 for l in 0..4 {
+-                                    let b = w[p0 + l];
++                                    let b = w[p0 + l] ^ Self::BIAS;
+                                     let lo = (b << 4) as i8;
+                                     let hi = (b & 0xF0) as i8;
+@@ -6801,4 +6808,5 @@
+ #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+ mod wasm_simd {
++    include!("bt_simd.rs");
+     use core::arch::wasm32::*;
+
+@@ -6850,13 +6858,8 @@
+         let h = v128_load64_zero(p as *const u64);
+         let u = u32x4_extend_low_u16x8(h);
++        // 指数偏差相差 112。用一次精确的二次幂缩放，同时处理正规数和次正规数。
+         let sign = u32x4_shl(v128_and(u, u32x4_splat(0x8000)), 16);
+-        let exp = v128_and(u, u32x4_splat(0x7C00));
+-        let mant = v128_and(u, u32x4_splat(0x03FF));
+-        let norm = v128_or(
+-            sign,
+-            i32x4_add(u32x4_shl(v128_and(u, u32x4_splat(0x7FFF)), 13), i32x4_splat(112 << 23)),
+-        );
+-        let sub = v128_or(sign, f32x4_mul(f32x4_convert_i32x4(mant), f32x4_splat(5.960_464_5e-8)));
+-        v128_bitselect(sub, norm, i32x4_eq(exp, i32x4_splat(0)))
++        let mag = u32x4_shl(v128_and(u, u32x4_splat(0x7fff)), 13);
++        v128_or(sign, f32x4_mul(mag, f32x4_splat(f32::from_bits((127 + 112) << 23))))
+     }
+
+@@ -6907,5 +6910,4 @@
+     ) {
+         let m0f = i8x16_splat(0x0F);
+-        let m08 = i8x16_splat(8);
+         let smul_w = smul * 16.0;
+         let mut r = 0usize;
+@@ -6928,6 +6930,6 @@
+                     let wp = w.add(kk * 4);
+                     let v0 = v128_load(wp as *const v128);
+-                    let w0l = v128_xor(v128_and(v0, m0f), m08);
+-                    let w0h = v128_xor(u8x16_shr(v0, 4), m08);
++                    let w0l = v128_and(v0, m0f);
++                    let w0h = u8x16_shr(v0, 4);
+                     let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
+                     let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
+@@ -6944,6 +6946,6 @@
+
+                     let vec1 = v128_load(wp.add(16) as *const v128);
+-                    let w1l = v128_xor(v128_and(vec1, m0f), m08);
+-                    let w1h = v128_xor(u8x16_shr(vec1, 4), m08);
++                    let w1l = v128_and(vec1, m0f);
++                    let w1h = u8x16_shr(vec1, 4);
+                     d01 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, w1h, i32x4_relaxed_dot_i8x16_i7x16_add(a0l, w1l, d01));
+                     d11 = i32x4_relaxed_dot_i8x16_i7x16_add(a1h, w1h, i32x4_relaxed_dot_i8x16_i7x16_add(a1l, w1l, d11));
+@@ -6996,8 +6998,8 @@
+                     let v0 = v128_load(wp as *const v128);
+                     let vec1 = v128_load(wp.add(16) as *const v128);
+-                    let w0l = v128_xor(v128_and(v0, m0f), m08);
+-                    let w0h = v128_xor(u8x16_shr(v0, 4), m08);
+-                    let w1l = v128_xor(v128_and(vec1, m0f), m08);
+-                    let w1h = v128_xor(u8x16_shr(vec1, 4), m08);
++                    let w0l = v128_and(v0, m0f);
++                    let w0h = u8x16_shr(v0, 4);
++                    let w1l = v128_and(vec1, m0f);
++                    let w1h = u8x16_shr(vec1, 4);
+                     let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
+                     let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
+@@ -7042,6 +7044,6 @@
+                     let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
+                     let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
+-                    d00 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, v128_xor(u8x16_shr(v0, 4), m08), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_xor(v128_and(v0, m0f), m08), d00));
+-                    d01 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, v128_xor(u8x16_shr(vec1, 4), m08), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_xor(v128_and(vec1, m0f), m08), d01));
++                    d00 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, u8x16_shr(v0, 4), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_and(v0, m0f), d00));
++                    d01 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, u8x16_shr(vec1, 4), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_and(vec1, m0f), d01));
+                     kk += 8;
+                 }
+@@ -8372,4 +8374,8 @@
+     o0: &mut [f32], o1: &mut [f32],
+ ) {
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    if hd == 64 && len <= 512 {
++        return wasm_simd::shared_attention([q0, q1], k_f16, v_f16, len, scale, [o0, o1]);
++    }
+     #[cfg(target_arch = "aarch64")]
+     if hd == 64 && has_fhm() {
+@@ -8423,4 +8429,8 @@
+     o0: &mut [f32], o1: &mut [f32], o2: &mut [f32], o3: &mut [f32],
+ ) {
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    if hd == 64 && len <= 512 {
++        return wasm_simd::shared_attention([q0, q1, q2, q3], k_f16, v_f16, len, scale, [o0, o1, o2, o3]);
++    }
+     #[cfg(target_arch = "aarch64")]
+     if hd == 64 && has_fhm() {
+@@ -9085,4 +9095,8 @@
+     let ss = dot_f32(head, head);
+     let inv = 1.0f32 / (ss / (n as f32) + eps).sqrt();
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    if n == 64 {
++        return wasm_simd::rope(wasm_simd::Rope::InPlace(head), Some(weight), inv, cos, sin);
++    }
+     #[cfg(target_arch = "aarch64")]
+     unsafe {
+@@ -9143,4 +9157,8 @@
+         1.0f32
+     };
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    if n == 64 {
++        return wasm_simd::rope(wasm_simd::Rope::Half(head, dst_f16), weight, inv, cos, sin);
++    }
+     #[cfg(target_arch = "aarch64")]
+     unsafe {

@@ -8,10 +8,18 @@ Crate Version:    0.2.0
 Copyright:        dkaraush / tinytranslate contributors
                   (see https://github.com/dkaraush/tinytranslate)
 
+Local build (Apache-2.0, Rust 1.101.0)
+--------------------------------------
+- tinytranslate-relaxed.wasm  (587,909 bytes, +simd128,+relaxed-simd)
+  SHA-256: 969e09498109c18eb3b449877d7ab01bd93c4893566fe3243692205d1fc220b3
+  Built from the pinned core with an independent single-threaded wrapper.
+  Local source and build instructions: native/tinytranslate-wasm/
+  Changes to src/kernels.rs: SIMD FP16 conversion, fused RMSNorm/RoPE,
+  shared KV attention and biased Q4/Q3 panel packing (kernels.patch and
+  bt_simd.rs). This build does not include upstream web/wasm.
+
 Vendored Files (unmodified precompiled outputs from upstream web/)
 ------------------------------------------------------------------
-- tinytranslate-relaxed.wasm  (574,915 bytes, +simd128,+relaxed-simd)
-  SHA-256: c4cf7c79b6f830d6f15cfee9dae67354aed8146b2f688dd198d19f505a23c566
 - tinytranslate.wasm          (573,742 bytes, +simd128)
   SHA-256: 5a2e29b465efa84a70d56aac423413a29eae94b0792b2686c248ba5b80af645b
 - tinytranslate-scalar.wasm   (447,901 bytes, -simd128,-relaxed-simd)
@@ -34,7 +42,8 @@ Licensing Summary
    the Apache License 2.0."
 
 2. Browser WebAssembly wrapper crate (`web/wasm/Cargo.toml`, `web/wasm/src/lib.rs`):
-   Declares `license = "GPL-3.0-or-later"`.
+   Declares `license = "GPL-3.0-or-later"` for the three unmodified builds.
+   The local single-threaded relaxed wrapper uses Apache-2.0.
 
 3. Compatibility with this extension:
    `bilingual translate` is licensed under the GNU General Public License

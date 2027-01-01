@@ -1,4 +1,5 @@
 import { partitions, create as makeShort } from './search/model.mjs';
+import { create as guarded } from './search/short.mjs';
 import { evidence } from '../search/evidence.mjs';
 import { linearClassifier } from './linear.mjs';
 import { recognize, sendParagraph } from './paragraph.mjs';
@@ -102,5 +103,6 @@ export function compose(short, infer, profile, checkReferences = true) {
 
 export function create(api, name = 'han3', checkReferences = true) {
     const infer = linearClassifier();
-    return compose(makeShort(api, name, infer), infer, vocabulary(), checkReferences);
+    const short = ['safe7', 'safe8', 'nn'].includes(name) ? guarded(api, name, {linear:infer}) : makeShort(api, name, infer);
+    return compose(short, infer, vocabulary(), checkReferences);
 }

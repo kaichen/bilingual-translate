@@ -11,6 +11,22 @@ test('短句保留书名外证据，完整引文、对话和长段保持原样',
     }
 });
 
+test('单个词复核后几乎平局才保留初判，前向仍计费', () => {
+    const model = partition({
+        latin: () => new Float64Array([0, 1, -3, -4, -5, -6]),
+        lookup: () => undefined,
+        review: (word, _all, raw) => {
+            const margin = word === 'strong' ? .5 : .1;
+            return {...raw, margin, lang: 'en', scores: new Float64Array([margin, 0, -3, -4, -5, -6])};
+        },
+    }, {...defaults, bias: 0, route: 3.5, tie: 0, single: .25});
+    assert.deepEqual(model.predict({text: 'close', to: 'fr'}), {ranges: [], nn: 1});
+    for (const text of ['strong', 'two words']) {
+        assert.deepEqual(model.predict({text, to: 'fr'}), {ranges: [[0, text.length]], nn: 1});
+    }
+    assert.deepEqual(model.predict({text: 'close', to: 'en'}), {ranges: [], nn: 1});
+});
+
 test('短标签可以用本地文字复核，已有语种证据不受影响', () => {
     const infer = text => !/[a-z]/iu.test(text) && /[标记]/u.test(text) ? {lang: 'zh-Hans'} : {};
     assert.equal(label('显示标记：Image Lab Extended', infer).lang, 'zh-Hans');

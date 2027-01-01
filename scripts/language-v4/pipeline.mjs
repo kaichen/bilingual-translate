@@ -20,6 +20,8 @@ const headings = {...acronym, titleTie: 1.25};
 const paragraphs = {...headings, paragraphs: true};
 const citations = {...paragraphs, quotations: true};
 const pairs = {...citations, pairs: true};
+const interjections = {...pairs, interjections: true};
+const single = {...interjections, single: .25};
 export const candidates = {
     sparse: {...variants.regional},
     glyph4: {...variants.regional, glyph: 4},
@@ -28,8 +30,7 @@ export const candidates = {
     formulas, spacing, acronym, headings,
     // 开放组同分时优先通过真实浏览器的短书名回放。
     citations, paragraphs,
-    interjections: {...pairs, interjections: true},
-    pairs,
+    interjections, pairs, single,
 };
 
 // 书名和带引号的选项名仅影响识别输入。保留原始坐标，绝不跨 DOM 区间清理。
@@ -110,8 +111,18 @@ export function partition(models, options) {
     const plain = compose(models, {...options, explicit: true});
     const title = compose(models, {...options, explicit: true, tie: options.titleTie ?? options.tie});
     const acronym = compose(models, {...options, explicit: true, terms: 0});
+    // 只在单词上复核。初判有明显同语倾向，NN 翻转后几乎平局时保留初判。
+    const singles = options.single && new Map(latin.map(to => [to, compose({
+        ...models,
+        review(text, all, raw, factor) {
+            const revised = models.review(text, all, raw, factor);
+            return raw.lang === to && raw.margin >= .5 && revised.lang !== to &&
+                revised.margin < options.single ? raw : revised;
+        },
+    }, {...options, explicit: true})]));
 
     function policy(text, to, sources) {
+        if (singles && singles.has(to) && words(text).length === 1) return singles.get(to);
         if (!options.acronym || sources.length || text.length > 65) return plain;
         const target = latin.indexOf(to);
         if (target < 0) return plain;

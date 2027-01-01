@@ -88,6 +88,10 @@ export function classify(input, models, options) {
         if (guess.lang !== 'ru' || !long) return {...guess, length};
         const {words, frequent, grams} = models.profile(text.replace(/[^\p{Script=Cyrillic}]+/gu, ' '), 'ru');
         const d = guess.margin / Math.sqrt(cyr);
+        // 俄语书目中出现页码而词汇覆盖不足时，保留未知回退。
+        if (options.regional && words + grams < .75 && /[Сс]\.\s*\d+\b|\b\d+\s+[сС]\.(?:\s|$)/u.test(text)) {
+            return {length};
+        }
         // 俄语变格会拉低整词覆盖。字符组合足够密集时仍可识别，另筛含异语特有字母的文本。
         const clear = d > .5 && extra < 2 && !/[æăĕçö]/iu.test(text) &&
             ((grams > .62 && d > 1 && !extra) || (grams > .51 && d > 1.2 && words > .07) ||
@@ -113,6 +117,14 @@ export function classify(input, models, options) {
     const {words, frequent, grams} = models.profile(text, lang);
     const uncertain = options.references && dated ? citationStyle(input, result, grams, reference) : reference;
     if (uncertain) return {length};
+    if (options.regional) {
+        // 本地数字、句号或边缘的异字系注记可能只占几个字符。全角西文数字先归一化。
+        const local = /[^\d\P{Nd}]|[।॥។]/u;
+        const other = /[^\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\P{L}]/u;
+        const edges = input.match(/^\P{L}*\p{L}|\p{L}\P{L}*$/gu) ?? [];
+        const dialect = lang === 'fr' && coverage < .6 && margin < 2 * Math.sqrt(n) && count(text, /[êôâûî]/giu) >= 3;
+        if (dialect || local.test(input.normalize('NFKC')) || edges.some(s => other.test(s))) return {length};
+    }
     const score = .15 * margin / Math.sqrt(n) + grams + .5 * words + .45 * frequent + .7 * coverage;
     const established = (coverage >= .55 && grams >= .64 && words > .2) ||
         (coverage >= .32 && grams >= .68 && words >= .4 && frequent >= .23 && margin > 1.7 * Math.sqrt(n));

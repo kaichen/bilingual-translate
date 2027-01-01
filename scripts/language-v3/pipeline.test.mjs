@@ -100,3 +100,14 @@ test('文言特征集中的长段保留中文弱匹配，现代叙述中的少�
     const modern = '我们在这本书的最后一页看到了一段古代的引文。'.repeat(4) + '其人曰，江之北有舟。';
     assert.deepEqual(model.predict({text: modern, to: 'zh-Hans'}).ranges, []);
 });
+
+test('长引文的本地数字不构成英语匹配，全角数字及已支持的引文前缀除外', () => {
+    const detector = {...models, lookup: () => new Uint8Array(6),
+        profile: () => ({words: .7, frequent: .5, grams: .8})};
+    const model = compose(detector, {...defaults, regional: true});
+    const text = 'The new catalogue provides a complete list of publications for the year ';
+    const article = text + '২০২০।';
+    assert.deepEqual(model.predict({text: article, to: 'en'}).ranges, [[0, article.length]]);
+    assert.deepEqual(model.predict({text: article, to: 'ja', sources: ['en']}).ranges, []);
+    assert.deepEqual(model.predict({text: '引文：' + text + '２０２０.', to: 'en'}).ranges, []);
+});

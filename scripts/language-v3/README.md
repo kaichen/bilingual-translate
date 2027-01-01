@@ -84,3 +84,13 @@ mise exec -- pnpm exec node scripts/language-v3/check-latin.mjs
 从 330,225 个训练候选词中按通用和领域频率选择 36,000 个键。用 256 个六维向量表示各词在不同语言的相对代价。每条存 16 位指纹与 8 位向量索引，另有 1,024 桶的偏移表，共 111,586 字节。26 位散列可能碰撞，只用作附加证据。两次构造的摘要一致。
 
 在相同纯拉丁字母子集上比较权重 0、0.6、1、1.4。使用 0.6 时，界面为 25/30/8，较无词表修复 19 条、新增 5 条错误。正文为 1/3/1，修复 22 条、新增 1 条。Kdenlive 和 LibreOffice 补充诊断的净修复分别为 16、114 条。
+
+## 俄乌词级对照
+
+```sh
+mise exec -- pnpm exec node scripts/language-v3/search/train-cyr-lexical.mjs
+mise exec -- pnpm exec node scripts/language-v3/search/cyr-lexical-evaluate.mjs
+mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
+```
+
+按俄、乌各前 20,000 个通用词的频率训练 12,288 字节的差值表。只有两次散列同向时才加权。该表不能推断一个词是否确实存在于字典中。组合候选把拉丁字母词表缩到 33,000 项，归还 9,000 字节。四组开放界面非拉丁短句偏好重放的同语多送由 12/13/12/8 降至 8/8/8/7，漏译从 8/7/12/11 变为 5/7/13/8。第三组增加 1 次漏译，须另查各完整来源。

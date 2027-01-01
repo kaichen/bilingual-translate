@@ -99,8 +99,9 @@ export function pack(ranked, limit) {
 
 if (import.meta.main) {
     const ranked = await vocabulary();
-    const bytes = pack(ranked, 36000);
-    const path = resolve(ROOT, 'lexicon.bin');
+    const compact = process.argv.includes('--compact');
+    const bytes = pack(ranked, compact ? 33000 : 36000);
+    const path = resolve(ROOT, compact ? 'compact.bin' : 'lexicon.bin');
     if (process.argv.includes('--check')) assert.equal(hash(bytes), hash(readFileSync(path)));
     else writeFileSync(path, bytes);
     console.log(JSON.stringify({words: ranked.length, bytes: bytes.length, sha256: hash(bytes)}));

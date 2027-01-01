@@ -1,0 +1,1779 @@
+{
+  "wave": "j",
+  "sources": "8acc18d2d7fb7aee43037c335caa896f7ca6835dcf5cc44efcff9487e283740c",
+  "history": {
+    "freeze-h": "8142863d9710d98a5799439811bb5c19d279f61f66e8563df64de406c125d993",
+    "freeze-i": "48b607f108ad0122015f770e136583715e5a622dbb5bdd5f65697916eb5b46c0",
+    "result-h": "43894bf5cc3eeecc4dd833f652083941776b4c40814aa712bb737420662ede1e",
+    "result-i": "8527451d1d5c4b564ceee9f510f8d8c97fd5c9f9dbfb77c2d861179f3ffd2d24"
+  },
+  "control": {
+    "weight": 0.6,
+    "bias": -0.4,
+    "support": 1.4,
+    "coverage": 0.45,
+    "target": 0,
+    "source": 3.5,
+    "compact": true,
+    "route": 3.5,
+    "factor": 0.6,
+    "shared": 1,
+    "unseen": 1,
+    "tie": 0.75,
+    "same": 1,
+    "codes": true,
+    "names": true,
+    "wordMargin": 8,
+    "terms": 3.5,
+    "context": true,
+    "references": true,
+    "classical": true,
+    "cyrBias": 0.75,
+    "priority": "technical",
+    "regional": true
+  },
+  "weights": {
+    "latin": {
+      "sha256": "a7c35f8a74e9e165c7f6dca12c39f9b2182da492521ed94c009b120083914fe9",
+      "bytes": 98328
+    },
+    "technical": {
+      "sha256": "84b311959f6b554418e205a92faef9092238c222c0642197c71b6190efd46bae",
+      "bytes": 102586
+    },
+    "technical-nn": {
+      "sha256": "055a0b18e5435b87873a1e4c4079bb8336bb514ccdb975e201a8b0f5fa456696",
+      "bytes": 3544
+    },
+    "sharedScript": {
+      "sha256": "8023e6d9539c066cff0189dbd524257881c82fcf0f5825d4b1d3ff31af4b74b7",
+      "bytes": 12296
+    },
+    "vocabulary": {
+      "sha256": "beeba46a8519a7d3a102142142782d0828c65927d0f9e41cf68c8460a5a80d88",
+      "bytes": 12288
+    },
+    "identifiers": {
+      "sha256": "a36d863baacecec150f4923da2a826184e4a588305f056578bffea8b0e8192dd",
+      "bytes": 22
+    },
+    "sparse": {
+      "sha256": "7ff2f66f4b7c5fee177b487203c1926e477dfb48f7bd24cb2c9c9a634e7e0785",
+      "bytes": 23916
+    },
+    "orthography": {
+      "sha256": "3a9d050f8454e1266cd80d2e892ac5282d0e5ecf0c3f04ed8cc585de28be18f8",
+      "bytes": 5248
+    },
+    "terms": {
+      "sha256": "897b8302ee1d4509333cde37e1540c73b76c3a99c5e3be62835fffd295f082d8",
+      "bytes": 3840
+    }
+  },
+  "registry": {
+    "index": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 3.5,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical",
+        "regional": true,
+        "glyph": 6,
+        "labels": true,
+        "formulas": true,
+        "spacing": true,
+        "acronym": true,
+        "titleTie": 1.25,
+        "paragraphs": true,
+        "quotations": true,
+        "pairs": true,
+        "interjections": true,
+        "single": 0.25,
+        "extraContext": true,
+        "narrative": true,
+        "annotations": true,
+        "imprints": true,
+        "cautious": true,
+        "syntax": true,
+        "inflections": true,
+        "coherence": true,
+        "connective": true,
+        "structure": true,
+        "typography": true,
+        "authors": true,
+        "fields": true,
+        "editions": true,
+        "contextMode": "index"
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "technical-nn",
+        "sharedScript",
+        "vocabulary",
+        "identifiers",
+        "sparse",
+        "orthography",
+        "terms"
+      ],
+      "bytes": 262068
+    },
+    "roster": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 3.5,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical",
+        "regional": true,
+        "glyph": 6,
+        "labels": true,
+        "formulas": true,
+        "spacing": true,
+        "acronym": true,
+        "titleTie": 1.25,
+        "paragraphs": true,
+        "quotations": true,
+        "pairs": true,
+        "interjections": true,
+        "single": 0.25,
+        "extraContext": true,
+        "narrative": true,
+        "annotations": true,
+        "imprints": true,
+        "cautious": true,
+        "syntax": true,
+        "inflections": true,
+        "coherence": true,
+        "connective": true,
+        "structure": true,
+        "typography": true,
+        "authors": true,
+        "fields": true,
+        "editions": true,
+        "contextMode": "roster"
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "technical-nn",
+        "sharedScript",
+        "vocabulary",
+        "identifiers",
+        "sparse",
+        "orthography",
+        "terms"
+      ],
+      "bytes": 262068
+    },
+    "list": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 3.5,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical",
+        "regional": true,
+        "glyph": 6,
+        "labels": true,
+        "formulas": true,
+        "spacing": true,
+        "acronym": true,
+        "titleTie": 1.25,
+        "paragraphs": true,
+        "quotations": true,
+        "pairs": true,
+        "interjections": true,
+        "single": 0.25,
+        "extraContext": true,
+        "narrative": true,
+        "annotations": true,
+        "imprints": true,
+        "cautious": true,
+        "syntax": true,
+        "inflections": true,
+        "coherence": true,
+        "connective": true,
+        "structure": true,
+        "typography": true,
+        "authors": true,
+        "fields": true,
+        "editions": true,
+        "contextMode": "list"
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "technical-nn",
+        "sharedScript",
+        "vocabulary",
+        "identifiers",
+        "sparse",
+        "orthography",
+        "terms"
+      ],
+      "bytes": 262068
+    },
+    "editions": {
+      "options": {
+        "weight": 0.6,
+        "bias": -0.4,
+        "support": 1.4,
+        "coverage": 0.45,
+        "target": 0,
+        "source": 3.5,
+        "compact": true,
+        "route": 3.5,
+        "factor": 0.6,
+        "shared": 1,
+        "unseen": 1,
+        "tie": 0.75,
+        "same": 1,
+        "codes": true,
+        "names": true,
+        "wordMargin": 3.5,
+        "terms": 3.5,
+        "context": true,
+        "references": true,
+        "classical": true,
+        "cyrBias": 0.75,
+        "priority": "technical",
+        "regional": true,
+        "glyph": 6,
+        "labels": true,
+        "formulas": true,
+        "spacing": true,
+        "acronym": true,
+        "titleTie": 1.25,
+        "paragraphs": true,
+        "quotations": true,
+        "pairs": true,
+        "interjections": true,
+        "single": 0.25,
+        "extraContext": true,
+        "narrative": true,
+        "annotations": true,
+        "imprints": true,
+        "cautious": true,
+        "syntax": true,
+        "inflections": true,
+        "coherence": true,
+        "connective": true,
+        "structure": true,
+        "typography": true,
+        "authors": true,
+        "fields": true,
+        "editions": true
+      },
+      "keys": [
+        "latin",
+        "technical",
+        "technical-nn",
+        "sharedScript",
+        "vocabulary",
+        "identifiers",
+        "sparse",
+        "orthography",
+        "terms"
+      ],
+      "bytes": 262068
+    }
+  },
+  "winner": "index",
+  "ranks": {
+    "index": {
+      "qualified": true,
+      "failed": 0,
+      "worst": 0.9527934170636639,
+      "accuracy": 0.997721441720809,
+      "bytes": 262068
+    },
+    "roster": {
+      "qualified": true,
+      "failed": 0,
+      "worst": 0.9527934170636639,
+      "accuracy": 0.9976148418151949,
+      "bytes": 262068
+    },
+    "list": {
+      "qualified": true,
+      "failed": 0,
+      "worst": 1.0827197921178,
+      "accuracy": 0.9975713556047676,
+      "bytes": 262068
+    },
+    "editions": {
+      "qualified": true,
+      "failed": 0,
+      "worst": 1.4959990722486374,
+      "accuracy": 0.9971123181029157,
+      "bytes": 262068
+    }
+  },
+  "regression": 320,
+  "fields": [
+    "correct",
+    "missed",
+    "redundant",
+    "outside",
+    "routed",
+    "nnCalls",
+    "outcomes"
+  ],
+  "inputs": {
+    "ui": {
+      "cases": 8763,
+      "translate": 4898,
+      "target": 2177,
+      "excluded": 1688,
+      "digest": "66b543f0b369e956035bdf6b6685ccd1031f205b14964038d5ac8a48d4ef2c5a",
+      "counts": {
+        "B0": [
+          6402,
+          91,
+          857,
+          1413,
+          0,
+          0,
+          "a9de098fbcd9fd60abc4f12bfadf8759519c1e002a2979671237f50a5bb4df50"
+        ],
+        "regional": [
+          8701,
+          22,
+          20,
+          20,
+          690,
+          690,
+          "5e91b1c6afca405258445d88a72d96308818b2731a5ddb9ba7507eb684388287"
+        ],
+        "index": [
+          8705,
+          21,
+          18,
+          19,
+          689,
+          689,
+          "c247f6c1540e617b924128cc5258437fec5d3de3ccb399756ee049a307fb2f6c"
+        ],
+        "roster": [
+          8705,
+          21,
+          18,
+          19,
+          689,
+          689,
+          "c247f6c1540e617b924128cc5258437fec5d3de3ccb399756ee049a307fb2f6c"
+        ],
+        "list": [
+          8705,
+          21,
+          18,
+          19,
+          689,
+          689,
+          "c247f6c1540e617b924128cc5258437fec5d3de3ccb399756ee049a307fb2f6c"
+        ],
+        "editions": [
+          8705,
+          21,
+          18,
+          19,
+          689,
+          689,
+          "c247f6c1540e617b924128cc5258437fec5d3de3ccb399756ee049a307fb2f6c"
+        ]
+      }
+    },
+    "prose": {
+      "cases": 19674,
+      "translate": 10538,
+      "target": 5936,
+      "excluded": 3200,
+      "digest": "d83355081c4129dcb10238a004c3b693d2adef410974b0880107339d83d6f4c0",
+      "counts": {
+        "B0": [
+          16557,
+          72,
+          1638,
+          1407,
+          0,
+          0,
+          "4d422199e1d46cc24e308971ded3ad8c95d4041838b3b3ae18b0aad90254b472"
+        ],
+        "regional": [
+          19657,
+          5,
+          8,
+          4,
+          99,
+          99,
+          "f01035522feae38f9277b1c8aa15c1034f2865a66ba0c7588d5b8e49b88b6846"
+        ],
+        "index": [
+          19660,
+          4,
+          7,
+          3,
+          98,
+          98,
+          "652393155012ee681e9afdb95babc6fb311e8da6b2c21ea9b2ca73ecea27ca35"
+        ],
+        "roster": [
+          19660,
+          4,
+          7,
+          3,
+          98,
+          98,
+          "652393155012ee681e9afdb95babc6fb311e8da6b2c21ea9b2ca73ecea27ca35"
+        ],
+        "list": [
+          19660,
+          4,
+          7,
+          3,
+          98,
+          98,
+          "652393155012ee681e9afdb95babc6fb311e8da6b2c21ea9b2ca73ecea27ca35"
+        ],
+        "editions": [
+          19660,
+          4,
+          7,
+          3,
+          98,
+          98,
+          "652393155012ee681e9afdb95babc6fb311e8da6b2c21ea9b2ca73ecea27ca35"
+        ]
+      }
+    },
+    "wiki": {
+      "cases": 4349,
+      "translate": 2396,
+      "target": 1156,
+      "excluded": 797,
+      "digest": "57ffe8f003d75cb66fd2f9c0e9272ad6251c0a01d3df0d29a22b765a94b110f6",
+      "counts": {
+        "B0": [
+          4290,
+          19,
+          34,
+          6,
+          0,
+          0,
+          "647cb43956c8b9f111640cd64d7353bb79edbb283e0867e52700683d726aebec"
+        ],
+        "regional": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "index": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "roster": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "list": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ],
+        "editions": [
+          4333,
+          4,
+          11,
+          1,
+          0,
+          0,
+          "32ea98972ecc9c99c417621c460b496824e0de78d0cdf1d454a1eb5546726c3f"
+        ]
+      }
+    },
+    "unknown": {
+      "cases": 6120,
+      "translate": 3940,
+      "target": 0,
+      "excluded": 2180,
+      "digest": "19e73f43d6132db232345aef8a3b6f3435272805819132b7bbd2e67fc3cfbbe5",
+      "counts": {
+        "B0": [
+          5855,
+          84,
+          0,
+          181,
+          0,
+          0,
+          "803e1f50624809c5ee8e17a88535d76fb5c6305e7a504c5764fad50a6646846d"
+        ],
+        "regional": [
+          6082,
+          8,
+          0,
+          30,
+          1,
+          1,
+          "221d84c5918c2b266f159559eeaa68a59ef33f2e6f1e757a53ec71ce41f22c24"
+        ],
+        "index": [
+          6084,
+          6,
+          0,
+          30,
+          1,
+          1,
+          "8da53c057c330562705f36cb01cffb94ef26aced889f25fdffe5f33cc446cbb1"
+        ],
+        "roster": [
+          6084,
+          6,
+          0,
+          30,
+          1,
+          1,
+          "8da53c057c330562705f36cb01cffb94ef26aced889f25fdffe5f33cc446cbb1"
+        ],
+        "list": [
+          6084,
+          6,
+          0,
+          30,
+          1,
+          1,
+          "8da53c057c330562705f36cb01cffb94ef26aced889f25fdffe5f33cc446cbb1"
+        ],
+        "editions": [
+          6084,
+          6,
+          0,
+          30,
+          1,
+          1,
+          "8da53c057c330562705f36cb01cffb94ef26aced889f25fdffe5f33cc446cbb1"
+        ]
+      }
+    },
+    "dom": {
+      "cases": 4000,
+      "translate": 4000,
+      "target": 4000,
+      "excluded": 0,
+      "digest": "b92d48baae459dfb50472871bbbbe79764183a98c9cd694a9918cd683923722d",
+      "counts": {
+        "B0": [
+          0,
+          1355,
+          2645,
+          0,
+          0,
+          0,
+          "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        ],
+        "regional": [
+          3958,
+          12,
+          30,
+          0,
+          145,
+          146,
+          "86d45a2159382fab6683d2da82583cebc444f3c7e4400d11e73cfff7bb7174aa"
+        ],
+        "index": [
+          3965,
+          10,
+          25,
+          0,
+          145,
+          146,
+          "2847c8d0fa874fe307b997fa8f44a4905bafcd47522538e2833640b4b696a7dd"
+        ],
+        "roster": [
+          3965,
+          10,
+          25,
+          0,
+          145,
+          146,
+          "2847c8d0fa874fe307b997fa8f44a4905bafcd47522538e2833640b4b696a7dd"
+        ],
+        "list": [
+          3965,
+          10,
+          25,
+          0,
+          145,
+          146,
+          "2847c8d0fa874fe307b997fa8f44a4905bafcd47522538e2833640b4b696a7dd"
+        ],
+        "editions": [
+          3965,
+          10,
+          25,
+          0,
+          145,
+          146,
+          "2847c8d0fa874fe307b997fa8f44a4905bafcd47522538e2833640b4b696a7dd"
+        ]
+      }
+    },
+    "flat": {
+      "cases": 4000,
+      "translate": 4000,
+      "target": 4000,
+      "excluded": 0,
+      "digest": "68620d81a0cb9ae9630fae06b8602957ca87d4be076ced4e27b3750351a76e66",
+      "counts": {
+        "B0": [
+          0,
+          1355,
+          2645,
+          0,
+          0,
+          0,
+          "fc19b1997119425765295aeab72d76faa6927d4f83985d328c26f20468d6cc76"
+        ],
+        "regional": [
+          2009,
+          675,
+          1316,
+          0,
+          56,
+          56,
+          "df54fc236fe86b7035d7ca16add239601cb2efad8ca2089158ece44c29746bea"
+        ],
+        "index": [
+          2010,
+          674,
+          1316,
+          0,
+          56,
+          56,
+          "00088b9bb02f3f28ccaeb3b7a6adcc434481f2510d24f2c56cd88595ce57c5a5"
+        ],
+        "roster": [
+          2010,
+          674,
+          1316,
+          0,
+          56,
+          56,
+          "00088b9bb02f3f28ccaeb3b7a6adcc434481f2510d24f2c56cd88595ce57c5a5"
+        ],
+        "list": [
+          2010,
+          674,
+          1316,
+          0,
+          56,
+          56,
+          "00088b9bb02f3f28ccaeb3b7a6adcc434481f2510d24f2c56cd88595ce57c5a5"
+        ],
+        "editions": [
+          2010,
+          674,
+          1316,
+          0,
+          56,
+          56,
+          "00088b9bb02f3f28ccaeb3b7a6adcc434481f2510d24f2c56cd88595ce57c5a5"
+        ]
+      }
+    },
+    "legacy": {
+      "cases": 30320,
+      "translate": 21891,
+      "target": 13179,
+      "excluded": 5322,
+      "digest": "4a892e0e2fe5e4c9c3576c1deeefa4275eed62228efbe1882a7466b51c0f54fc",
+      "counts": {
+        "B0": [
+          21513,
+          2751,
+          3851,
+          2548,
+          0,
+          0,
+          "36acac20319ec988901684bbe78e160a21a932ce365f755d4242ed0f5482c937"
+        ],
+        "regional": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "00ca3b898f538c2f8db5ded9f95b5e8a150d49dceef43d5357bbd5caefb9e009"
+        ],
+        "index": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "9bd9cbf121ee3c7b571115fd6a70cf6b7741c1b51ddcd5885b894e861e5c387b"
+        ],
+        "roster": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "9bd9cbf121ee3c7b571115fd6a70cf6b7741c1b51ddcd5885b894e861e5c387b"
+        ],
+        "list": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "9bd9cbf121ee3c7b571115fd6a70cf6b7741c1b51ddcd5885b894e861e5c387b"
+        ],
+        "editions": [
+          30198,
+          49,
+          40,
+          34,
+          297,
+          298,
+          "9bd9cbf121ee3c7b571115fd6a70cf6b7741c1b51ddcd5885b894e861e5c387b"
+        ]
+      }
+    },
+    "players": {
+      "cases": 14908,
+      "translate": 8228,
+      "target": 3586,
+      "excluded": 3094,
+      "digest": "3c8f7bc856bc8acb2f17dec0ab7eb4e130dea0ded65e93f3d391c6a400e40f0e",
+      "counts": {
+        "B0": [
+          11462,
+          132,
+          1069,
+          2245,
+          0,
+          0,
+          "ccd908ecf49306f5f9cbfb1b4303304df811e83cd3605635b92b2780e8e38319"
+        ],
+        "regional": [
+          14821,
+          33,
+          31,
+          23,
+          851,
+          851,
+          "c3695d7f6c6925c89e385eef8e05ea4dcb4ca5ad8683dfa4b825023fdad660a9"
+        ],
+        "index": [
+          14828,
+          32,
+          25,
+          23,
+          850,
+          850,
+          "48e2ccd83b9c7988856eba899b1e8a0c8ef9d2ee32f9fd28617e27aade0ba562"
+        ],
+        "roster": [
+          14828,
+          32,
+          25,
+          23,
+          850,
+          850,
+          "48e2ccd83b9c7988856eba899b1e8a0c8ef9d2ee32f9fd28617e27aade0ba562"
+        ],
+        "list": [
+          14828,
+          32,
+          25,
+          23,
+          850,
+          850,
+          "48e2ccd83b9c7988856eba899b1e8a0c8ef9d2ee32f9fd28617e27aade0ba562"
+        ],
+        "editions": [
+          14828,
+          32,
+          25,
+          23,
+          850,
+          850,
+          "48e2ccd83b9c7988856eba899b1e8a0c8ef9d2ee32f9fd28617e27aade0ba562"
+        ]
+      }
+    },
+    "cut": {
+      "cases": 11691,
+      "translate": 6304,
+      "target": 3034,
+      "excluded": 2353,
+      "digest": "ecba3050d518bf6b79043b005dcb8923fa54bb141cfe2eb432be71fd4f726050",
+      "counts": {
+        "B0": [
+          8752,
+          126,
+          1076,
+          1737,
+          0,
+          0,
+          "677339145fcab90597e5fca19928e1dd8788ee27aa220d2a3e4bca59cf517f20"
+        ],
+        "regional": [
+          11621,
+          16,
+          27,
+          27,
+          533,
+          533,
+          "cd6222eb09c97c15768a32a11fbc9630e9b703463bffeed8a4160d712f7b6842"
+        ],
+        "index": [
+          11628,
+          17,
+          19,
+          27,
+          533,
+          533,
+          "c830e1681166c6d7f59239f375d098424e0f267e76fc4866cf7e1d4d428a60b6"
+        ],
+        "roster": [
+          11628,
+          17,
+          19,
+          27,
+          533,
+          533,
+          "c830e1681166c6d7f59239f375d098424e0f267e76fc4866cf7e1d4d428a60b6"
+        ],
+        "list": [
+          11628,
+          17,
+          19,
+          27,
+          533,
+          533,
+          "c830e1681166c6d7f59239f375d098424e0f267e76fc4866cf7e1d4d428a60b6"
+        ],
+        "editions": [
+          11628,
+          17,
+          19,
+          27,
+          533,
+          533,
+          "c830e1681166c6d7f59239f375d098424e0f267e76fc4866cf7e1d4d428a60b6"
+        ]
+      }
+    },
+    "editor": {
+      "cases": 19037,
+      "translate": 10467,
+      "target": 4584,
+      "excluded": 3986,
+      "digest": "87c205844bf91a4af40d53b66a73c3f0b52600b9fe3fb958fd56e6efd779201f",
+      "counts": {
+        "B0": [
+          14175,
+          207,
+          1637,
+          3018,
+          0,
+          0,
+          "8f375c9a953a2cb7b2d73e1805ef53d849211d82a578be2efea195f245f5bc51"
+        ],
+        "regional": [
+          18958,
+          26,
+          26,
+          27,
+          763,
+          764,
+          "df4a04f2a74948442e019e9d9311c21076db8708661a461148c6ed63ec63d75f"
+        ],
+        "index": [
+          18965,
+          27,
+          19,
+          26,
+          757,
+          758,
+          "be89f7a0469c8265b582728e2869875b04efefbba9976ee8df12cd401fde54cd"
+        ],
+        "roster": [
+          18965,
+          27,
+          19,
+          26,
+          757,
+          758,
+          "be89f7a0469c8265b582728e2869875b04efefbba9976ee8df12cd401fde54cd"
+        ],
+        "list": [
+          18965,
+          27,
+          19,
+          26,
+          757,
+          758,
+          "be89f7a0469c8265b582728e2869875b04efefbba9976ee8df12cd401fde54cd"
+        ],
+        "editions": [
+          18965,
+          27,
+          19,
+          26,
+          757,
+          758,
+          "be89f7a0469c8265b582728e2869875b04efefbba9976ee8df12cd401fde54cd"
+        ]
+      }
+    },
+    "office": {
+      "cases": 124628,
+      "translate": 69144,
+      "target": 30376,
+      "excluded": 25108,
+      "digest": "9bafb8653314c52884a1c58aef0c8afcc7b87cbc3a252a00af9c975870012603",
+      "counts": {
+        "B0": [
+          99360,
+          1217,
+          8633,
+          15418,
+          0,
+          0,
+          "b34fe286282ed770f0398c14864e2f0abb60c4f2c4fe9a85848f1bc98ec05afc"
+        ],
+        "regional": [
+          123778,
+          251,
+          352,
+          247,
+          5027,
+          5045,
+          "3001836f9db412ed13428a67357b45f2faee7a1d723fa4c3e543e3fab4db69cf"
+        ],
+        "index": [
+          123905,
+          222,
+          261,
+          240,
+          4950,
+          4953,
+          "aac3eb122128944a40cd1b88971abbde1609221600790ba74d8d65b12b47c166"
+        ],
+        "roster": [
+          123905,
+          222,
+          261,
+          240,
+          4950,
+          4953,
+          "aac3eb122128944a40cd1b88971abbde1609221600790ba74d8d65b12b47c166"
+        ],
+        "list": [
+          123905,
+          222,
+          261,
+          240,
+          4950,
+          4953,
+          "aac3eb122128944a40cd1b88971abbde1609221600790ba74d8d65b12b47c166"
+        ],
+        "editions": [
+          123905,
+          222,
+          261,
+          240,
+          4950,
+          4953,
+          "aac3eb122128944a40cd1b88971abbde1609221600790ba74d8d65b12b47c166"
+        ]
+      }
+    },
+    "dark": {
+      "cases": 23404,
+      "translate": 13497,
+      "target": 4713,
+      "excluded": 5194,
+      "digest": "7c24ca1858f3ce716b06c9fe2d0d2251997078dd3da9b2f39f62a5ba268a7793",
+      "counts": {
+        "B0": [
+          16990,
+          299,
+          2101,
+          4014,
+          0,
+          0,
+          "0a83b8c12b1811f65da49d6bb2de516b93cddf4a4aaf57a7c6afbb79f7ca2da1"
+        ],
+        "regional": [
+          23194,
+          71,
+          71,
+          68,
+          1342,
+          1344,
+          "cbc84b13668bea4ba7efd8cf943d6130404045954c9ce7781dd91a60e75be07a"
+        ],
+        "index": [
+          23234,
+          60,
+          44,
+          66,
+          1333,
+          1335,
+          "757e91511c99d3988b8071df946f5bc9f37be07f3070dd0bb7d293733e2563e5"
+        ],
+        "roster": [
+          23234,
+          60,
+          44,
+          66,
+          1333,
+          1335,
+          "757e91511c99d3988b8071df946f5bc9f37be07f3070dd0bb7d293733e2563e5"
+        ],
+        "list": [
+          23234,
+          60,
+          44,
+          66,
+          1333,
+          1335,
+          "757e91511c99d3988b8071df946f5bc9f37be07f3070dd0bb7d293733e2563e5"
+        ],
+        "editions": [
+          23234,
+          60,
+          44,
+          66,
+          1333,
+          1335,
+          "757e91511c99d3988b8071df946f5bc9f37be07f3070dd0bb7d293733e2563e5"
+        ]
+      }
+    },
+    "known": {
+      "cases": 8559,
+      "translate": 4761,
+      "target": 2110,
+      "excluded": 1688,
+      "digest": "66deef3235065526875f41568ab37974b1a6458010a869d338f760a66be8a5f4",
+      "counts": {
+        "B0": [
+          8452,
+          33,
+          69,
+          5,
+          0,
+          0,
+          "0fcffb7cca8597c149c554fcacbd3a51b787ba35633d6ba0dbd6cd43db581322"
+        ],
+        "regional": [
+          8500,
+          16,
+          42,
+          1,
+          0,
+          0,
+          "0a2609dfd221444a0e501c8bf815835339ac8d3f3640d4d54b1670488348fa64"
+        ],
+        "index": [
+          8535,
+          12,
+          11,
+          1,
+          0,
+          0,
+          "beb18d3b23ad04a57a2dcf498af8b591fa9b3e96c858a47b095580099b2b0c46"
+        ],
+        "roster": [
+          8535,
+          12,
+          11,
+          1,
+          0,
+          0,
+          "beb18d3b23ad04a57a2dcf498af8b591fa9b3e96c858a47b095580099b2b0c46"
+        ],
+        "list": [
+          8535,
+          12,
+          11,
+          1,
+          0,
+          0,
+          "beb18d3b23ad04a57a2dcf498af8b591fa9b3e96c858a47b095580099b2b0c46"
+        ],
+        "editions": [
+          8528,
+          13,
+          17,
+          1,
+          0,
+          0,
+          "8e6ff1c965c160ff3317ec25f20079bb13f75f17206050c6fac3a90f0946c2d8"
+        ]
+      }
+    },
+    "other": {
+      "cases": 27789,
+      "translate": 18035,
+      "target": 0,
+      "excluded": 9754,
+      "digest": "8185658aafc9715c390b2559468355aa0b3fd53eda7f4180b84915eb95cb3ac8",
+      "counts": {
+        "B0": [
+          26754,
+          337,
+          0,
+          698,
+          0,
+          0,
+          "055c0ca11156ca1b79936dbd059f18bc57457ad9a0948f611520700a0302ffcc"
+        ],
+        "regional": [
+          27680,
+          34,
+          0,
+          75,
+          6,
+          6,
+          "13f1694e710beac8a54bad25c95ce49de1e34acc9dfd9b0c04d391f8d88596d5"
+        ],
+        "index": [
+          27692,
+          22,
+          0,
+          75,
+          5,
+          5,
+          "0d33d00bbadd0324dea2bde36732f8b58f58272dd096e76769b5098a54bf2e6b"
+        ],
+        "roster": [
+          27689,
+          25,
+          0,
+          75,
+          5,
+          5,
+          "08aed46549fd65a1f9c140f1d35c386d96a429a0e28f6c64928faaddb7829d1e"
+        ],
+        "list": [
+          27689,
+          25,
+          0,
+          75,
+          5,
+          5,
+          "08aed46549fd65a1f9c140f1d35c386d96a429a0e28f6c64928faaddb7829d1e"
+        ],
+        "editions": [
+          27682,
+          32,
+          0,
+          75,
+          5,
+          5,
+          "f16dd700c2923e11c1541de266a8cd41831f403a729ef001ed2721654211fb94"
+        ]
+      }
+    },
+    "articles": {
+      "cases": 17312,
+      "translate": 9757,
+      "target": 3922,
+      "excluded": 3633,
+      "digest": "8ffc87bdb9b5abdb14b5821317a040b613e8f3e95e9bcaccec7c868dda25e68b",
+      "counts": {
+        "B0": [
+          17124,
+          68,
+          110,
+          10,
+          0,
+          0,
+          "d7039164b6390abcb8c9818aad503dd4a3ac76bbb8761f2733ce6669c0b777e8"
+        ],
+        "regional": [
+          17223,
+          24,
+          59,
+          6,
+          1,
+          1,
+          "50a2698e3ad146fe8f8fe02dfd1a8f0190aa78e458c12bb655267f8b5f11ee2b"
+        ],
+        "index": [
+          17263,
+          20,
+          23,
+          6,
+          1,
+          1,
+          "0f8176d0ef088f21d05cf59a8ba08b936fce52a45ba41dc5cac3ad726da5e1c1"
+        ],
+        "roster": [
+          17263,
+          20,
+          23,
+          6,
+          1,
+          1,
+          "0f8176d0ef088f21d05cf59a8ba08b936fce52a45ba41dc5cac3ad726da5e1c1"
+        ],
+        "list": [
+          17261,
+          20,
+          25,
+          6,
+          1,
+          1,
+          "51e2547fe20958b129db66307c57951ddba7172d2411f7a2ad1f015216e37538"
+        ],
+        "editions": [
+          17252,
+          22,
+          32,
+          6,
+          1,
+          1,
+          "d11cc24b16876ae6608612bced88cae594ed3ba33ec0d450e9dc73aa7a3c48b0"
+        ]
+      }
+    },
+    "projects": {
+      "cases": 49182,
+      "translate": 31960,
+      "target": 0,
+      "excluded": 17222,
+      "digest": "fdc1454a18c3ff8a1a20f40179d385f66a4afb52313bc1885ef47e8866a29990",
+      "counts": {
+        "B0": [
+          47289,
+          614,
+          0,
+          1279,
+          0,
+          0,
+          "3dc6b9d01998232bded1893b7c45a3e5ea8bb391d84e49394a6f994c1172d45a"
+        ],
+        "regional": [
+          48941,
+          95,
+          0,
+          146,
+          12,
+          13,
+          "d47764b8a6ca682fadb038544274cc1c106497df64312caa1f7f496407aef3ee"
+        ],
+        "index": [
+          48994,
+          40,
+          0,
+          148,
+          12,
+          13,
+          "3c7ab46e53c12f50de78e2919b5adbc6c1de37a253c4af5b96f2cfe942d0add9"
+        ],
+        "roster": [
+          48985,
+          49,
+          0,
+          148,
+          12,
+          13,
+          "55ddf757a65bf3e7963a0eb114bfc965f96932c419a57dfa7ffc5f7dff0dca65"
+        ],
+        "list": [
+          48985,
+          49,
+          0,
+          148,
+          12,
+          13,
+          "55ddf757a65bf3e7963a0eb114bfc965f96932c419a57dfa7ffc5f7dff0dca65"
+        ],
+        "editions": [
+          48961,
+          73,
+          0,
+          148,
+          12,
+          13,
+          "cd30374c5eb3755ed463fae71e0db93e98975d01674c74940c4d00ec310883c0"
+        ]
+      }
+    }
+  },
+  "rotations": {
+    "index": {
+      "known": {
+        "translate": 46736,
+        "target": 4618,
+        "missed": 19,
+        "redundant": 44,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 1,
+            "en": 13,
+            "ja": 1,
+            "ko": 0,
+            "fr": 3,
+            "ru": 1
+          },
+          "redundant": {
+            "zh-Hans": 14,
+            "en": 11,
+            "ja": 2,
+            "ko": 2,
+            "fr": 8,
+            "ru": 7
+          }
+        }
+      },
+      "other": {
+        "translate": 166734,
+        "target": 0,
+        "missed": 209,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 9,
+            "en": 115,
+            "ja": 0,
+            "ko": 0,
+            "fr": 54,
+            "ru": 31
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      },
+      "articles": {
+        "translate": 95249,
+        "target": 8623,
+        "missed": 42,
+        "redundant": 81,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 0,
+            "en": 24,
+            "ja": 2,
+            "ko": 0,
+            "fr": 11,
+            "ru": 5
+          },
+          "redundant": {
+            "zh-Hans": 13,
+            "en": 27,
+            "ja": 4,
+            "ko": 5,
+            "fr": 20,
+            "ru": 12
+          }
+        }
+      },
+      "projects": {
+        "translate": 295092,
+        "target": 0,
+        "missed": 477,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 29,
+            "en": 264,
+            "ja": 5,
+            "ko": 1,
+            "fr": 44,
+            "ru": 134
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      }
+    },
+    "roster": {
+      "known": {
+        "translate": 46736,
+        "target": 4618,
+        "missed": 22,
+        "redundant": 44,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 1,
+            "en": 15,
+            "ja": 1,
+            "ko": 0,
+            "fr": 3,
+            "ru": 2
+          },
+          "redundant": {
+            "zh-Hans": 14,
+            "en": 11,
+            "ja": 2,
+            "ko": 2,
+            "fr": 8,
+            "ru": 7
+          }
+        }
+      },
+      "other": {
+        "translate": 166734,
+        "target": 0,
+        "missed": 236,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 10,
+            "en": 132,
+            "ja": 0,
+            "ko": 0,
+            "fr": 54,
+            "ru": 40
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      },
+      "articles": {
+        "translate": 95249,
+        "target": 8623,
+        "missed": 56,
+        "redundant": 81,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 0,
+            "en": 31,
+            "ja": 2,
+            "ko": 0,
+            "fr": 16,
+            "ru": 7
+          },
+          "redundant": {
+            "zh-Hans": 13,
+            "en": 27,
+            "ja": 4,
+            "ko": 5,
+            "fr": 20,
+            "ru": 12
+          }
+        }
+      },
+      "projects": {
+        "translate": 295092,
+        "target": 0,
+        "missed": 538,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 29,
+            "en": 296,
+            "ja": 5,
+            "ko": 1,
+            "fr": 48,
+            "ru": 159
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      }
+    },
+    "list": {
+      "known": {
+        "translate": 46736,
+        "target": 4618,
+        "missed": 22,
+        "redundant": 50,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 1,
+            "en": 15,
+            "ja": 1,
+            "ko": 0,
+            "fr": 3,
+            "ru": 2
+          },
+          "redundant": {
+            "zh-Hans": 14,
+            "en": 15,
+            "ja": 2,
+            "ko": 2,
+            "fr": 9,
+            "ru": 8
+          }
+        }
+      },
+      "other": {
+        "translate": 166734,
+        "target": 0,
+        "missed": 236,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 10,
+            "en": 132,
+            "ja": 0,
+            "ko": 0,
+            "fr": 54,
+            "ru": 40
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      },
+      "articles": {
+        "translate": 95249,
+        "target": 8623,
+        "missed": 56,
+        "redundant": 93,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 0,
+            "en": 31,
+            "ja": 2,
+            "ko": 0,
+            "fr": 16,
+            "ru": 7
+          },
+          "redundant": {
+            "zh-Hans": 13,
+            "en": 32,
+            "ja": 4,
+            "ko": 5,
+            "fr": 27,
+            "ru": 12
+          }
+        }
+      },
+      "projects": {
+        "translate": 295092,
+        "target": 0,
+        "missed": 538,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 29,
+            "en": 296,
+            "ja": 5,
+            "ko": 1,
+            "fr": 48,
+            "ru": 159
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      }
+    },
+    "editions": {
+      "known": {
+        "translate": 46736,
+        "target": 4618,
+        "missed": 30,
+        "redundant": 63,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 1,
+            "en": 22,
+            "ja": 1,
+            "ko": 0,
+            "fr": 3,
+            "ru": 3
+          },
+          "redundant": {
+            "zh-Hans": 17,
+            "en": 17,
+            "ja": 2,
+            "ko": 4,
+            "fr": 12,
+            "ru": 11
+          }
+        }
+      },
+      "other": {
+        "translate": 166734,
+        "target": 0,
+        "missed": 267,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 10,
+            "en": 155,
+            "ja": 0,
+            "ko": 0,
+            "fr": 53,
+            "ru": 49
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      },
+      "articles": {
+        "translate": 95249,
+        "target": 8623,
+        "missed": 70,
+        "redundant": 129,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 0,
+            "en": 39,
+            "ja": 2,
+            "ko": 0,
+            "fr": 18,
+            "ru": 11
+          },
+          "redundant": {
+            "zh-Hans": 16,
+            "en": 40,
+            "ja": 6,
+            "ko": 8,
+            "fr": 35,
+            "ru": 24
+          }
+        }
+      },
+      "projects": {
+        "translate": 295092,
+        "target": 0,
+        "missed": 691,
+        "redundant": 0,
+        "byTarget": {
+          "misses": {
+            "zh-Hans": 29,
+            "en": 389,
+            "ja": 5,
+            "ko": 1,
+            "fr": 48,
+            "ru": 219
+          },
+          "redundant": {
+            "zh-Hans": 0,
+            "en": 0,
+            "ja": 0,
+            "ko": 0,
+            "fr": 0,
+            "ru": 0
+          }
+        }
+      }
+    }
+  }
+}

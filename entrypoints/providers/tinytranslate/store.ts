@@ -110,6 +110,21 @@ export class TinyTranslatePackStore {
         return record;
     }
 
+    async getPacks(files: string[]): Promise<Map<string, StoredPackRecord>> {
+        const result = new Map<string, StoredPackRecord>();
+        if (files.length === 0) return result;
+        const db = await this.db();
+        const tx = db.transaction(TINYTRANSLATE_IDB_STORE, 'readonly');
+        const store = tx.objectStore(TINYTRANSLATE_IDB_STORE);
+        const entries = await Promise.all(
+            files.map(file => reqResult<StoredPackRecord | undefined>(store.get(file)).then(rec => [file, rec] as const)),
+        );
+        for (const [file, rec] of entries) {
+            if (rec) result.set(file, rec);
+        }
+        return result;
+    }
+
     async getPackBytes(file: string): Promise<ArrayBuffer | undefined> {
         const record = await this.getPack(file);
         return record?.bytes;

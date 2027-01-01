@@ -91,7 +91,7 @@ styles/ + entrypoints/style.css   # 主题变量与译文样式
 ## TinyTranslate 本机路由
 
 - 后台 `providers/tinytranslate/host.ts` 先尝试用户授权的 PaceAPI。只向 Offscreen 发送翻译参数和 WebGPU 开关。保持 `pagePreferences`、偏好迁移和网页状态响应的白名单。
-- `offscreen/router.ts` 只为显式开启的单段 greedy 请求使用 WebGPU。默认路径为最多 3 槽 relaxed WASM，兼容路径为单槽 simd → scalar。修改路由后检查真实命中后端、取消和缺包降级。
+- `offscreen/router.ts` 为显式开启的 greedy 请求（含 `nl_html` 短段微批，长度 ≤ 520）使用 WebGPU。默认路径为最多 3 槽 relaxed WASM，兼容路径为单槽 simd → scalar。修改路由后检查真实命中后端、取消和缺包降级。
 - 构建后运行 `REQUIRE_TINYTRANSLATE_MODELS=1 pnpm test:browser` 和 `TINYTRANSLATE_SKIP_MODELS=1 pnpm test:browser`。本地权重路径可由 `TINYTRANSLATE_MODELS_DIR` 指定，禁止提交权重。
 
 ## 注意事项

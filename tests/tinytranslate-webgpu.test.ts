@@ -117,8 +117,10 @@ it.each([true, false])('编译完整图并按设备选择 KV 精度 %s，丢失�
     const code = shaders(fp16);
     expect(code.includes('enable f16')).toBe(fp16);
     for (const name of kernels) expect(code).toContain('fn ' + name + '(');
-    expect(code).toContain('nibble(pair>>16)');
-    expect(code).toContain('s[1]=ids[0]');
+    expect(code).toContain('lm_head_reduce');
+    expect(code).toContain('lm_head_final');
+    expect(code).toContain('linear_vec');
+    expect(code).toContain('s[4u+slot]=tok');
     lose({ message: 'reset' });
     await Promise.resolve();
     await expect(runner.translate(req)).rejects.toThrow('device lost reset');
@@ -146,7 +148,7 @@ it('编译失败时销毁设备', async () => {
 
 const models = '/tmp/tinytranslate-inspect/models/';
 const files = ['core', 'en', 'en_in', 'zh', 'zh_out'];
-it.skipIf(!files.every(f => existsSync(models + f + '.ttpack.gz')))('加载真实五包，首步一次提交、只复制 4B，等待回读时可取消', async () => {
+it.skipIf(!files.every(f => existsSync(models + f + '.ttpack.gz')))('加载真实五包，首步 K=8 展开一次提交、只复制 32B，等待回读时可取消', async () => {
     const { device } = mockGPU(true);
     const submit = vi.fn(), copy = vi.fn(), dispatch = vi.fn();
     const pass = { setPipeline() {}, setBindGroup() {}, dispatchWorkgroups: dispatch, end() {} };
@@ -156,7 +158,7 @@ it.skipIf(!files.every(f => existsSync(models + f + '.ttpack.gz')))('加载真�
         createCommandEncoder: () => encoder,
         createBindGroup: () => ({}),
         createBuffer: () => ({
-            destroy() {}, async mapAsync() {}, unmap() {}, getMappedRange: () => new ArrayBuffer(4),
+            destroy() {}, async mapAsync() {}, unmap() {}, getMappedRange: () => new ArrayBuffer(32),
         }),
     });
     const runner = new TinyTranslateWebGpuRunner();
@@ -172,7 +174,7 @@ it.skipIf(!files.every(f => existsSync(models + f + '.ttpack.gz')))('加载真�
         await expect(task).resolves.toEqual({ cancelled: true });
         expect(submit).toHaveBeenCalledOnce();
         expect(copy).toHaveBeenCalledOnce();
-        expect(copy).toHaveBeenCalledWith(expect.anything(), 4, expect.anything(), 0, 4);
+        expect(copy).toHaveBeenCalledWith(expect.anything(), 16, expect.anything(), 0, 32);
         expect(dispatch.mock.calls[0]).toEqual([1, 3]);
     } finally {
         runner.dispose();

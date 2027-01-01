@@ -13,6 +13,8 @@ function setup(size: number, threads = 1, failSecond = false, variant = 'relaxed
     vi.spyOn(packStore, 'getPack').mockImplementation(async file => ({
         file, bytes: new ArrayBuffer(8), rawBytes: 8, updatedAt: 0,
     }));
+    vi.spyOn(packStore, 'getPacks').mockImplementation(async files =>
+        new Map(files.map(file => [file, { file, bytes: new ArrayBuffer(8), rawBytes: 8, updatedAt: 0 }])));
     const workers: FakeWorker[] = [];
     class FakeWorker {
         onmessage?: (event: { data: WorkerEvent }) => void;
@@ -127,14 +129,15 @@ describe('WebGPU 路由', () => {
         return { router: new InferenceRouter(pool), available, translate, wasm };
     }
 
-    it('单段 greedy 命中，关闭、长句、多行和 beam=2 不初始化 GPU', async () => {
+    it('greedy 含换行微批命中 WebGPU，关闭、长句和 beam=2 不初始化 GPU', async () => {
         const { router, available, wasm } = setupRouter();
-        for (const patch of [{ webGpu: false }, { text: 'a'.repeat(521) }, { text: 'a\nb' }, { beam: 2 }]) {
+        for (const patch of [{ webGpu: false }, { text: 'a'.repeat(521) }, { beam: 2 }]) {
             await expect(router.run({ ...input, ...patch })).resolves.toMatchObject({ text: '回退' });
         }
         expect(available).not.toHaveBeenCalled();
         await expect(router.run(input)).resolves.toMatchObject({ backend: 'webgpu', text: '你好' });
-        expect(wasm).toHaveBeenCalledTimes(4);
+        await expect(router.run({ ...input, id: 'batch', text: 'Open.\nClose.' })).resolves.toMatchObject({ backend: 'webgpu', text: '你好' });
+        expect(wasm).toHaveBeenCalledTimes(3);
     });
 
     it.each(['不可用', '编译失败', 'device.lost'])('%s 自动重试 WASM', async failure => {

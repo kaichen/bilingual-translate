@@ -55,9 +55,26 @@ export function parsePack(buf: ArrayBuffer) {
         encKV, decKV, crossKV, limit, taps, rank, bits, pieces, scores, tensors };
 }
 
+// 预计算 65536 项 IEEE-754 FP16 -> FP32 查表，消除 50MB 权重上传时的逐元素幂运算。
+const F16_TO_F32 = (() => {
+    const table = new Float32Array(65536);
+    for (let h = 0; h < 65536; h++) {
+        const e = (h >> 10) & 31, m = h & 1023;
+        table[h] = (h & 32768 ? -1 : 1) * (e === 31 ? (m ? NaN : Infinity) : e ? (1024 + m) * 2 ** (e - 25) : m * 2 ** -24);
+    }
+    return table;
+})();
+
 function half(h: number) {
-    const e = (h >> 10) & 31, m = h & 1023;
-    return (h & 32768 ? -1 : 1) * (e === 31 ? (m ? NaN : Infinity) : e ? (1024 + m) * 2 ** (e - 25) : m * 2 ** -24);
+    return F16_TO_F32[h & 0xffff];
+}
+
+// Q3 单字节查表（低 4 位）减少上传期位运算与分支。
+const Q3_NIB_LUT = new Uint8Array(8);
+for (let i = 0; i < 8; i++) {
+    const sign = i & 4;
+    const mag = 1 + 2 * (i & 1) + 4 * ((i >> 1) & 1);
+    Q3_NIB_LUT[i] = 7 + (sign ? mag : -mag);
 }
 
 // 上传前统一 Q3/Q4 为相邻半字节；Q2 保留原码和每张表的中间值。scale 的低、高字节分区存储。
@@ -66,24 +83,48 @@ export function packWeights({ dtype, group, rows, cols, raw }: Tensor) {
     const view = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
     if (dtype < 2) {
         const data = new Float32Array(n);
-        for (let i = 0; i < n; i++) data[i] = dtype ? half(view.getUint16(i * 2, true)) : view.getFloat32(i * 4, true);
+        if (dtype) {
+            if ((raw.byteOffset & 1) === 0) {
+                const u16 = new Uint16Array(raw.buffer, raw.byteOffset, n);
+                for (let i = 0; i < n; i++) data[i] = F16_TO_F32[u16[i]];
+            } else {
+                for (let i = 0; i < n; i++) data[i] = F16_TO_F32[raw[i * 2] | (raw[i * 2 + 1] << 8)];
+            }
+        } else {
+            for (let i = 0; i < n; i++) data[i] = view.getFloat32(i * 4, true);
+        }
         return { data, mode: 0, codes: 0 };
     }
     const lut = dtype === 5, codes = n / group + Number(lut);
     const data = new Float32Array(codes + n / (lut ? 16 : dtype === 2 ? 4 : 8));
-    if (lut) data[0] = half(view.getUint16(0, true));
+    if (lut) data[0] = F16_TO_F32[view.getUint16(0, true)];
     const scales = raw.subarray(lut ? 2 : 0);
-    for (let i = 0; i < n / group; i++) data[i + Number(lut)] = half(scales[i] | (scales[i + n / group] << 8)) * (dtype === 4 ? 0.5 : 1);
-    const src = scales.subarray(2 * n / group);
+    const nGroups = n / group;
+    const scaleMul = dtype === 4 ? 0.5 : 1;
+    const dstScaleOffset = Number(lut);
+    for (let i = 0; i < nGroups; i++) {
+        data[i + dstScaleOffset] = F16_TO_F32[scales[i] | (scales[i + nGroups] << 8)] * scaleMul;
+    }
+    const src = scales.subarray(2 * nGroups);
     const dst = new Uint8Array(data.buffer, codes * 4);
     if (dtype === 4) {
-        const plane = n / 8;
+        const plane = n >> 3;
+        const p2 = plane << 1;
         for (let i = 0; i < plane; i++) {
-            const sign = src[i], lo = src[i + plane], hi = src[i + 2 * plane];
-            for (let j = 0; j < 8; j++) {
-                const mag = 1 + 2 * ((lo >> j) & 1) + 4 * ((hi >> j) & 1);
-                dst[i * 4 + (j >> 1)] |= (7 + ((sign >> j) & 1 ? mag : -mag)) << ((j & 1) * 4);
-            }
+            const sign = src[i], lo = src[i + plane], hi = src[i + p2];
+            const outBase = i << 2;
+            const n0 = Q3_NIB_LUT[((sign & 1) << 2) | (lo & 1) | ((hi & 1) << 1)];
+            const n1 = Q3_NIB_LUT[(((sign >> 1) & 1) << 2) | ((lo >> 1) & 1) | (((hi >> 1) & 1) << 1)];
+            const n2 = Q3_NIB_LUT[(((sign >> 2) & 1) << 2) | ((lo >> 2) & 1) | (((hi >> 2) & 1) << 1)];
+            const n3 = Q3_NIB_LUT[(((sign >> 3) & 1) << 2) | ((lo >> 3) & 1) | (((hi >> 3) & 1) << 1)];
+            const n4 = Q3_NIB_LUT[(((sign >> 4) & 1) << 2) | ((lo >> 4) & 1) | (((hi >> 4) & 1) << 1)];
+            const n5 = Q3_NIB_LUT[(((sign >> 5) & 1) << 2) | ((lo >> 5) & 1) | (((hi >> 5) & 1) << 1)];
+            const n6 = Q3_NIB_LUT[(((sign >> 6) & 1) << 2) | ((lo >> 6) & 1) | (((hi >> 6) & 1) << 1)];
+            const n7 = Q3_NIB_LUT[(((sign >> 7) & 1) << 2) | ((lo >> 7) & 1) | (((hi >> 7) & 1) << 1)];
+            dst[outBase] = n0 | (n1 << 4);
+            dst[outBase + 1] = n2 | (n3 << 4);
+            dst[outBase + 2] = n4 | (n5 << 4);
+            dst[outBase + 3] = n6 | (n7 << 4);
         }
     } else dst.set(src);
     return { data, mode: lut ? 2 : dtype === 2 ? 8 : 4, codes };

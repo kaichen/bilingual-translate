@@ -1038,4 +1038,22 @@ describe('PaceAPI 优先路由', () => {
         expect(order).toEqual(['Gate', 'B2-0', 'B2-1', 'B1-1']);
         await host.closeOffscreen();
     });
+
+    it('开启 WebGPU 时短段微批同样合并并透传 webGpu: true', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge, concurrency: 1, idleMs: 60_000 });
+        const cfg = new Config({ tinyTranslateWebGpu: true, sourceLanguages: ['en'], to: 'zh-Hans' });
+        const t1 = providerTask(cfg, 'tinytranslate', 'Open settings.', 'tab-1', 'page');
+        const t2 = providerTask(cfg, 'tinytranslate', 'Close window.', 'tab-1', 'page');
+        const p = Promise.all([host.translate(t1), host.translate(t2)]);
+        await vi.waitFor(() => expect(mock.sent.length).toBe(1));
+        const cmd = mock.sent[0] as Extract<OffscreenCommand, { type: 'translate' }>;
+        expect(cmd.webGpu).toBe(true);
+        expect(cmd.text).toBe('Open settings.\nClose window.');
+        mock.emit({ type: 'done', id: cmd.id, backend: 'webgpu', text: '打开设置。\n关闭窗口。', ms: 1, steps: 1 });
+        expect(await p).toEqual(['打开设置。', '关闭窗口。']);
+        await host.closeOffscreen();
+    });
 });

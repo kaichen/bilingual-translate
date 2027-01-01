@@ -792,6 +792,7 @@ export class TinyTranslateHost {
                 port.postMessage({
                     type: 'translate',
                     id,
+                    webGpu: first.acceleration?.webGpu,
                     src: first.src,
                     tgt: first.tgt,
                     text: plan.text,
@@ -888,10 +889,6 @@ export class TinyTranslateHost {
                 return;
             }
             for (const item of remaining) item.acceleration = { pace: undefined, webGpu: !!first.acceleration?.webGpu };
-            if (first.acceleration?.webGpu) {
-                for (const item of remaining) await this.runSingleItem(item);
-                return;
-            }
         }
         const res = await this.executeBatchRpc(alive, activePlan);
         if (res.status !== 'done') return;
@@ -1034,7 +1031,6 @@ export class TinyTranslateHost {
             prepareTinyTranslateInput(task.origin).mode === 'segmented')
             ? { ...task.acceleration, webGpu: false } : task.acceleration;
         const bypassBatch =
-            (acceleration?.webGpu && !acceleration.pace) ||
             task.purpose === 'test' ||
             task.purpose === 'input' ||
             task.priority === 'interactive' ||

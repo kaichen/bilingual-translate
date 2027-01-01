@@ -18,7 +18,7 @@ export class InferenceRouter {
     constructor(private pool: WorkerPool) {}
 
     run(job: Job): Promise<OffscreenEvent | undefined> {
-        if (!job.webGpu || job.beam !== 1 || job.text.length > 520 || /[\r\n]/.test(job.text)) {
+        if (!job.webGpu || job.beam !== 1 || job.text.length > 520) {
             return this.pool.run(job);
         }
         this.pending.add(job.id);
@@ -38,10 +38,14 @@ export class InferenceRouter {
                 if (this.pair && this.pair !== pair) this.gpu.dispose();
                 if (!this.gpu.hasCore() || this.pair !== pair) {
                     this.pair = '';
-                    await this.gpu.init();
-                    for (const pack of requiredPacks([src], tgt)) {
-                        const record = await packStore.getPack(pack.file);
-                        if (!this.pending.has(id)) return cancelled;
+                    const packsNeeded = requiredPacks([src], tgt);
+                    const [, records] = await Promise.all([
+                        this.gpu.init(),
+                        packStore.getPacks(packsNeeded.map(p => p.file)),
+                    ]);
+                    if (!this.pending.has(id)) return cancelled;
+                    for (const pack of packsNeeded) {
+                        const record = records.get(pack.file);
                         if (!record) throw Error('缺少模型包');
                         if (pack.kind === 'core') this.gpu.loadCore(record.bytes);
                         else this.gpu.loadPack(pack.kind, pack.lang!, record.bytes);

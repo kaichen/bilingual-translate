@@ -1,5 +1,6 @@
 // 防抖限流函数，可传递参数
 import { commonScriptCounts, detectLanguageCode, detectTrigramLanguage, hasLetter, scanCommonScripts } from "./lang-detect";
+import { languageSample } from "../translate/urls";
 
 // 防抖限流函数，可传递参数
 export function throttle(fn: (...args: any[]) => void, interval: number) {
@@ -204,7 +205,8 @@ export function getPageLanguage(): string | undefined {
 export function shouldSkipTranslation(
     text: string, targetLang: string, sourceLanguages: string[] = [], pageLanguage: () => string | undefined = getPageLanguage,
 ): boolean {
-    if (!text || !hasLetter(text)) return true;
+    text = languageSample(text);
+    if (!hasLetter(text)) return true;
     const detected = detectTextLanguage(text, pageLanguage);
     if (!detected) return false;
     if (detected.language === targetLang) return true;

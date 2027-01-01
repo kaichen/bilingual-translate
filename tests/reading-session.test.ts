@@ -109,6 +109,25 @@ describe('阅读时的异步回填', () => {
     expect(pageResults().completed).toBe(0);
     expect(request).toHaveBeenCalledTimes(1);
   });
+
+  it.each([0, 1])('切段前保护长网址和 HN 裸链接，保留普通链接的文字翻译与还原（display=%i）', async display => {
+    config.display = display;
+    const wiki = 'https://en.wikipedia.org/wiki/Inferno_(operating_system)';
+    const long = 'https://example.org/' + 'z'.repeat(1500) + '?q=$&v=%2F#frag';
+    paragraph().innerHTML = `Read <a href="#docs">notes</a>: <a href="${wiki}">${wiki}</a> and ${long}.`;
+    const original = paragraph().innerHTML;
+    const links = Array.from(paragraph().querySelectorAll('a'));
+    request.mockImplementation(async text => text.replace('Read', '阅读').replace('notes', '笔记').replace('and', '和'));
+    await translate();
+    expect(request).toHaveBeenCalledOnce();
+    expect(request.mock.calls[0][0]).toMatch(/^Read ⟦1⟧notes⟦\/1⟧: ⟦\d+⟧ and ⟦\d+⟧\.$/);
+    const output = display ? paragraph().querySelector('.bilingual-translate-bilingual-text') : paragraph();
+    expect(output?.textContent).toBe(`阅读 笔记: ${wiki} 和 ${long}.`);
+    expect(paragraph().querySelectorAll('a')[1]).toBe(links[1]);
+    expect(links[1].getAttribute('href')).toBe(wiki);
+    restoreOriginalContent();
+    expect(paragraph().innerHTML).toBe(original);
+  });
 });
 
 it('输入框翻译跳过密码、验证码、支付和只读字段', () => {

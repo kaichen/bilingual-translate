@@ -22,6 +22,8 @@ import { getXScanRoots, isXDomain, prepareXTranslationTarget, watchXRoute } from
 import { config } from "@/entrypoints/config/config";
 import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
+import { translateWithProtectedUrls } from '../translate/urls';
+import { hasLetter } from '../utils/lang-detect';
 
 let hoverTimer: any; // 鼠标悬停计时器
 let generation = 0; // 还原后忽略上一轮的异步结果
@@ -344,14 +346,20 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
     const spinner = insertLoadingSpinner(node, anchor);
     const current = () => session === generation && !signal.aborted && spinner.isConnected && stillCurrent(target, segment);
     try {
-        let result = '';
-        for (const part of splitSegment(segment.text)) {
-            const text = part.trim();
-            const translated = text ? await translateText(text, '', { skipLanguageCheck: true, priority, signal }) : '';
-            if (!current()) return;
-            result += part.replace(text, () => translated);
-        }
-        if (isUntranslatedResult(segment.text, result)) return;
+        let started = false;
+        const result = await translateWithProtectedUrls(segment.text, async masked => {
+            let output = '';
+            for (const part of splitSegment(masked)) {
+                const text = part.trim();
+                if (!hasLetter(text)) { output += part; continue; }
+                if (started && !current()) throw new TranslationCancelledError();
+                started = true;
+                const translated = await translateText(text, '', { skipLanguageCheck: true, priority, signal });
+                output += part.replace(text, () => translated);
+            }
+            return output;
+        });
+        if (!current() || isUntranslatedResult(segment.text, result)) return;
         spinner.remove();
         const plain = plainTranslation(segment, result);
         if (!plain) return;

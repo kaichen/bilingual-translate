@@ -5,6 +5,7 @@ import { config, configReady, configAvailable, savePreferences } from './config/
 import { pagePreferences } from './config/config';
 import { cache } from './translate/cache';
 import { buildKey } from './translate/cache-key';
+import { translateWithProtectedUrls } from './translate/urls';
 import { getDomainKey } from './utils/domain';
 import type { ContentMessage } from './utils/messages';
 import {CONTEXT_MENU_IDS} from "@/entrypoints/utils/constant";
@@ -71,20 +72,22 @@ async function translate(message: TranslateRequest, owner: string, site?: string
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
         const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority);
-        const beam = servicesType.isLocalModel(service) ? decodeBeam(origin, purpose, priority) : undefined;
-        const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
-            ? cache.ticket(site, buildKey(origin, { ...config, service, beam })) : undefined;
-        if (ticket) {
-            const cached = await cache.get(ticket);
+        // 页面已在切段前占位。字幕、输入框和直接消息在同一服务入口补齐保护。
+        const result = await translateWithProtectedUrls(origin, async text => {
+            const beam = servicesType.isLocalModel(service) ? decodeBeam(text, purpose, priority) : undefined;
+            const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
+                ? cache.ticket(site, buildKey(text, { ...config, service, beam })) : undefined;
+            const cached = ticket && await cache.get(ticket);
             controller.signal.throwIfAborted();
             task.check();
-            if (cached && config.useCache) return { success: true, result: cached };
-        }
-        if (purpose !== 'input') recordRequest();
-        const result = await _service[service](task);
-        controller.signal.throwIfAborted();
-        task.check();
-        if (ticket && config.useCache && result !== origin) await cache.put(ticket, result);
+            if (cached && config.useCache) return cached;
+            if (purpose !== 'input') recordRequest();
+            const output = await _service[service]({ ...task, origin: text });
+            controller.signal.throwIfAborted();
+            task.check();
+            if (ticket && config.useCache && output !== text) await cache.put(ticket, output);
+            return output;
+        });
         return { success: true, result };
     } catch (error) {
         const reason = controller.signal.reason ?? error;

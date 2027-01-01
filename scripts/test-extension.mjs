@@ -420,6 +420,24 @@ try {
         assert.equal(await ttPage.locator('p').textContent(), 'Read the official guide before starting your journey.');
         assert.equal(await ttPage.locator('a').textContent(), 'the official guide');
         assert.equal(await ttPage.evaluate(() => document.querySelector('a') === window.ttLink), true);
+
+        // HN 51128948：检查实际进入 WASM 的内容，避免网址经 HTML 或降级路径送译。
+        const wiki = 'https://en.wikipedia.org/wiki/Inferno_(operating_system)';
+        await resetTtInferCalls();
+        await ttPage.evaluate(url => {
+            window.ttLink.textContent = url;
+            window.ttLink.href = url;
+            document.querySelector('p').replaceChildren('Inferno did: ', window.ttLink);
+        }, wiki);
+        await ttTab.command('fullPage');
+        await ttPage.waitForSelector('p[data-bt-single]', { timeout: 45_000 });
+        const urlCalls = await ttInferCalls();
+        assert.ok(urlCalls.length > 0);
+        for (const call of urlCalls) assert.doesNotMatch(call.text, /https?:|wikipedia|operating_system/i);
+        assert.equal(await ttPage.locator('a').textContent(), wiki);
+        assert.ok(await ttPage.evaluate(() => document.querySelector('a') === window.ttLink));
+        await ttTab.command('restore');
+        assert.equal(await ttPage.locator('p').textContent(), 'Inferno did: ' + wiki);
         await ttPage.close();
 
         // 1) 多短段微批翻译实测（混合纯文本短段与 ⟦1⟧ 内联链接短段）

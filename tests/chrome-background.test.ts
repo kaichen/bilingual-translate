@@ -8,6 +8,8 @@ import { chromeAI } from '../entrypoints/providers/translate/chrome-builtin-ai';
 import { tinyTranslateHost } from '../entrypoints/providers/tinytranslate/host';
 import { config } from '../entrypoints/config/store';
 import { _service } from '../entrypoints/providers/service';
+import { PROVIDERS } from '../entrypoints/providers/registry';
+import { Config } from '../entrypoints/config/model';
 
 let handler: (message: BackgroundMessage | TranslateRequest, sender: chrome.runtime.MessageSender) => Promise<unknown>;
 let removed: (id: number) => void;
@@ -25,9 +27,43 @@ async function setup() {
 }
 const sender = (id = 1, documentId = 'document') => ({ tab: { id }, frameId: 0, documentId } as chrome.runtime.MessageSender);
 const request: TranslateRequest = { type: 'translate', purpose: 'page', routeId: 'initial', service: 'chromeGemma', origin: 'Hello', requestId: 'req' };
-afterEach(() => { config.service = 'chromeGemma'; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => {
+    Object.assign(config, new Config({ service: 'chromeGemma', sourceLanguages: ['en'] }));
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+});
 
 describe('Chrome 后台消息', () => {
+    it.each(PROVIDERS)('$name 只收到编号，命中缓存也只恢复当前请求的网址', async ({ name }) => {
+        await setup();
+        config.service = name;
+        config.model[name] = 'test-model';
+        config.token[name] = 'test-token';
+        config.custom = 'https://service.test/translate';
+        const send = vi.spyOn(_service, name).mockImplementation(async task => task.origin.replace('Read', '阅读'));
+        const doc = { ...sender(), url: 'https://docs.test/page' };
+        const submit = (origin: string) => handler({ ...request, service: name, origin, useCache: true }, doc);
+        for (const url of ['https://one.test/a?q=$&x=2#A', 'www.two.test/Notes']) {
+            expect(await submit('Read ' + url)).toEqual({ success: true, result: '阅读 ' + url });
+        }
+        expect(send).toHaveBeenCalledOnce();
+        expect(send.mock.calls[0][0].origin).toBe('Read ⟦1⟧');
+    });
+
+    it.each(['input', 'subtitle'] as const)('%s 直发消息也隐藏网址，纯网址不调用服务', async purpose => {
+        await setup();
+        config.service = 'microsoft';
+        config.inputBoxTranslationTrigger = 'triple_space';
+        config.youtubeSubtitle = true;
+        const send = vi.spyOn(_service, 'microsoft').mockResolvedValue('阅读 ⟦1⟧');
+        const submit = (origin: string) => handler({ ...request, service: 'microsoft', purpose, origin }, sender());
+        const url = 'https://docs.test/Case?key=1&b=2#part';
+        expect(await submit(url)).toEqual({ success: true, result: url });
+        expect(await submit('Read ' + url)).toEqual({ success: true, result: '阅读 ' + url });
+        expect(send).toHaveBeenCalledOnce();
+        expect(send.mock.calls[0][0].origin).toBe('Read ⟦1⟧');
+    });
+
     it('网页不能读取或提交完整配置，站点自动翻译只返回当前页的决定', async () => {
         await setup();
         config.autoTranslateDomains = ['docs.test'];

@@ -602,6 +602,12 @@ function classifyLatinAscii(text: string, len: number): string {
             bestIdx = l;
         }
     }
+    // 技术名词容易让三元组得分接近。英语距首位不足 10% 时，再用不同的英语常用词消歧。
+    const english = model.langCodes.indexOf("eng");
+    if (bestIdx !== english && -langScores[english] > -bestScore * 0.9) {
+        const words = text.slice(0, len).toLowerCase().match(/\b(?:the|this|that|these|those|there|with|are|have|has|was|were|will|would|you|your|they|their|which|what|when|where|can|could|should|from|not|and|for|but|some)\b/g);
+        if (words && new Set(words).size >= 2) return "eng";
+    }
     return model.langCodes[bestIdx];
 }
 

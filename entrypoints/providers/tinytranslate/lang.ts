@@ -1,4 +1,5 @@
 import { detectTextLanguage } from '../../utils/common';
+import { languageSample } from '../../translate/urls';
 import { commonScriptCounts, hasLetter, scanCommonScripts } from '../../utils/lang-detect';
 import type { PackRequirement } from './types';
 
@@ -163,7 +164,8 @@ function fallbackShortTextSource(text: string, normalizedSources: string[]): str
 export function resolveSourceLanguage(text: string, sources: string[], to: string): SourceResolution {
     const target = normalizeTinyTranslateLang(to);
     if (!target) return { skip: true, reason: 'unsupported' };
-    if (!text || !hasLetter(text)) return { skip: true, reason: 'empty' };
+    text = languageSample(text);
+    if (!hasLetter(text)) return { skip: true, reason: 'empty' };
 
     const normalizedSources = normalizeSourceList(sources);
 

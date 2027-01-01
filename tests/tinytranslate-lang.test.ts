@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { shouldSkipTranslation } from '@/entrypoints/utils/common';
 import {
     extractCachedLanguages,
     formatBytesMiB,
@@ -50,6 +51,23 @@ describe('tinytranslate/lang — 语种白名单与归一化', () => {
 });
 
 describe('tinytranslate/lang — resolveSourceLanguage', () => {
+    it.each([
+        'Inferno did: ⟦1⟧https://en.wikipedia.org/wiki/Inferno_(operating_system)⟦/1⟧',
+        'There are quite a few ESP32 cyberdecks around. Popular enough you can get some on Amazon.',
+    ])('HN 51128948：英文评论通过页面筛选，自动模式也选英语包：%s', text => {
+        const plain = text.replace(/⟦\/?\d+⟧/g, '');
+        expect(shouldSkipTranslation(plain, 'zh-Hans', ['en'], () => 'en')).toBe(false);
+        expect(resolveSourceLanguage(text, [], 'zh-Hans')).toMatchObject({ skip: false, source: 'en' });
+    });
+
+    it('网址不改变正文语种，明确的法语仍使用法语包', () => {
+        const text = 'Bonjour tout le monde, ceci est une phrase en francais pour tester le cache.';
+        expect(resolveSourceLanguage(text, [], 'zh-Hans')).toMatchObject({ skip: false, source: 'fr' });
+        expect(shouldSkipTranslation(text, 'zh-Hans', ['en'], () => 'en')).toBe(true);
+        expect(resolveSourceLanguage('中文说明 ⟦1⟧https://en.wikipedia.org/wiki/Operating_system⟦/1⟧', [], 'zh-Hans'))
+            .toEqual({ skip: true, reason: 'same-language' });
+    });
+
     it('单选源语时仅对确定等于目标语短路，短英文直接按 sources[0] 翻译', () => {
         expect(resolveSourceLanguage('Our journey begins here.', ['en'], 'zh-Hans')).toEqual({
             skip: false,

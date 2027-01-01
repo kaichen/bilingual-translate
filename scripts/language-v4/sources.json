@@ -1,0 +1,92 @@
+{
+  "files": {
+    "iso.txt": {
+      "url": "https://www.loc.gov/standards/iso639-2/ISO-639-2_utf-8.txt",
+      "sha256": "42b71885e4dc885559fda5ad059fd81838cf4782cedb5fd08cc3431f7d067371"
+    },
+    "flores.tar.gz": {
+      "url": "https://dl.fbaipublicfiles.com/nllb/flores200_dataset.tar.gz",
+      "sha256": "b8b0b76783024b85797e5cc75064eb83fc5288b41e9654dabc7be6ae944011f6"
+    },
+    "obs.tar.xz": {
+      "url": "https://deb.debian.org/debian/pool/main/o/obs-studio/obs-studio_32.2.2+ds.orig.tar.xz",
+      "sha256": "2d8f1ed4472c3b6e02ff5a3d1385368b879a617f068424c36374810b6bdbc343"
+    },
+    "darktable.tar.xz": {
+      "url": "https://deb.debian.org/debian/pool/main/d/darktable/darktable_5.4.1.orig.tar.xz",
+      "sha256": "afdc7c88a338a8cd2fac31c8450d076edbf73e956e4307260c83ebc195f845e4"
+    },
+    "inkscape.tar.xz": {
+      "url": "https://deb.debian.org/debian/pool/main/i/inkscape/inkscape_1.4.3.orig.tar.xz",
+      "sha256": "e83a2c3db570b6c5a1ff0fccfe7098837b3f6bd74b133567937c8a91710ed1d1"
+    }
+  },
+  "revision": "b04c8d1ceb2f5cd4588862100d08de323dccfbaa",
+  "shards": {
+    "en": "20231101.en/train-00000-of-00041.parquet",
+    "de": "20231101.de/train-00000-of-00020.parquet",
+    "fr": "20231101.fr/train-00000-of-00017.parquet",
+    "es": "20231101.es/train-00000-of-00013.parquet",
+    "it": "20231101.it/train-00000-of-00010.parquet",
+    "pt": "20231101.pt/train-00000-of-00006.parquet",
+    "ru": "20231101.ru/train-00000-of-00021.parquet",
+    "uk": "20231101.uk/train-00000-of-00010.parquet",
+    "ja": "20231101.ja/train-00000-of-00015.parquet",
+    "ko": "20231101.ko/train-00000-of-00003.parquet",
+    "zh": "20231101.zh/train-00000-of-00006.parquet",
+    "ab": "20231101.ab/train-00000-of-00001.parquet",
+    "anp": "20231101.anp/train-00000-of-00001.parquet",
+    "arc": "20231101.arc/train-00000-of-00001.parquet",
+    "atj": "20231101.atj/train-00000-of-00001.parquet",
+    "avk": "20231101.avk/train-00000-of-00001.parquet",
+    "awa": "20231101.awa/train-00000-of-00001.parquet",
+    "bi": "20231101.bi/train-00000-of-00001.parquet",
+    "blk": "20231101.blk/train-00000-of-00001.parquet",
+    "bm": "20231101.bm/train-00000-of-00001.parquet",
+    "chy": "20231101.chy/train-00000-of-00001.parquet",
+    "cr": "20231101.cr/train-00000-of-00001.parquet",
+    "cu": "20231101.cu/train-00000-of-00001.parquet",
+    "din": "20231101.din/train-00000-of-00001.parquet",
+    "dz": "20231101.dz/train-00000-of-00001.parquet",
+    "ee": "20231101.ee/train-00000-of-00001.parquet",
+    "eml": "20231101.eml/train-00000-of-00001.parquet",
+    "frr": "20231101.frr/train-00000-of-00001.parquet",
+    "gcr": "20231101.gcr/train-00000-of-00001.parquet",
+    "gom": "20231101.gom/train-00000-of-00001.parquet",
+    "gor": "20231101.gor/train-00000-of-00001.parquet",
+    "got": "20231101.got/train-00000-of-00001.parquet",
+    "gpe": "20231101.gpe/train-00000-of-00001.parquet",
+    "gur": "20231101.gur/train-00000-of-00001.parquet",
+    "guw": "20231101.guw/train-00000-of-00001.parquet",
+    "haw": "20231101.haw/train-00000-of-00001.parquet",
+    "hyw": "20231101.hyw/train-00000-of-00001.parquet",
+    "ik": "20231101.ik/train-00000-of-00001.parquet",
+    "inh": "20231101.inh/train-00000-of-00001.parquet",
+    "iu": "20231101.iu/train-00000-of-00001.parquet",
+    "kbp": "20231101.kbp/train-00000-of-00001.parquet",
+    "kcg": "20231101.kcg/train-00000-of-00001.parquet",
+    "ki": "20231101.ki/train-00000-of-00001.parquet",
+    "kl": "20231101.kl/train-00000-of-00001.parquet",
+    "lbe": "20231101.lbe/train-00000-of-00001.parquet",
+    "lfn": "20231101.lfn/train-00000-of-00001.parquet",
+    "nia": "20231101.nia/train-00000-of-00001.parquet",
+    "nov": "20231101.nov/train-00000-of-00001.parquet",
+    "nqo": "20231101.nqo/train-00000-of-00001.parquet",
+    "pcm": "20231101.pcm/train-00000-of-00001.parquet",
+    "pi": "20231101.pi/train-00000-of-00001.parquet",
+    "pih": "20231101.pih/train-00000-of-00001.parquet",
+    "pms": "20231101.pms/train-00000-of-00001.parquet",
+    "pnt": "20231101.pnt/train-00000-of-00001.parquet",
+    "pwn": "20231101.pwn/train-00000-of-00001.parquet",
+    "rmy": "20231101.rmy/train-00000-of-00001.parquet",
+    "shi": "20231101.shi/train-00000-of-00001.parquet",
+    "smn": "20231101.smn/train-00000-of-00001.parquet",
+    "st": "20231101.st/train-00000-of-00001.parquet",
+    "szy": "20231101.szy/train-00000-of-00001.parquet",
+    "tay": "20231101.tay/train-00000-of-00001.parquet",
+    "trv": "20231101.trv/train-00000-of-00001.parquet",
+    "tum": "20231101.tum/train-00000-of-00001.parquet",
+    "xal": "20231101.xal/train-00000-of-00001.parquet",
+    "za": "20231101.za/train-00000-of-00001.parquet"
+  }
+}

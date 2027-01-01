@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import browser from 'webextension-polyfill';
 import { options } from '@/entrypoints/config/option';
 import { validateConfig } from '@/entrypoints/config/config-check';
-import { nativeSettings, servicesType, subtitleServiceOf } from '@/entrypoints/providers/registry';
+import { localModelSettings, nativeSettings, servicesType, subtitleServiceOf } from '@/entrypoints/providers/registry';
 import type { ChromeAIStatus } from '@/entrypoints/providers/chrome-ai-types';
-import type { BackgroundMessage, ContentMessage, ContextMenuTranslateResponse, PageState } from '@/entrypoints/utils/messages';
+import type { BackgroundMessage, ContentMessage, ContextMenuTranslateResponse, LocalModelStatusResponse, PageState } from '@/entrypoints/utils/messages';
 import { languageName, serviceName, type Preferences } from './preferences';
 import { Icon, ReadingMode, Select, ServiceSelect, SourceLanguages, Switch } from './Controls';
 import './Main.css';
@@ -61,23 +61,28 @@ function usePage() {
 
 function useModelStatus({ config }: Preferences) {
   const [status, setStatus] = useState<ChromeAIStatus['availability']>();
-  const native = servicesType.isNativeAI(config.service);
-  const key = JSON.stringify(nativeSettings(config));
+  const onDevice = servicesType.isOnDevice(config.service);
+  const localModel = servicesType.isLocalModel(config.service);
+  const key = JSON.stringify([config.service, localModel ? localModelSettings(config) : nativeSettings(config)]);
   useEffect(() => {
     setStatus(undefined);
-    if (!native) return;
+    if (!onDevice) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const check = async () => {
-      const result = await browser.runtime.sendMessage({ type: "getChromeAIStatus", settings: nativeSettings(config) } satisfies BackgroundMessage).catch(() => null) as ChromeAIStatus | null;
+      const message: BackgroundMessage = localModel
+        ? { type: 'getLocalModelStatus', settings: localModelSettings(config) }
+        : { type: 'getChromeAIStatus', settings: nativeSettings(config) };
+      const result = await browser.runtime.sendMessage(message).catch(() => null) as ChromeAIStatus | LocalModelStatusResponse | null;
       if (cancelled) return;
-      setStatus(result?.availability ?? 'unavailable');
-      if (result?.availability === 'downloading') timer = setTimeout(check, 1500);
+      const availability = result && 'availability' in result ? result.availability : 'unavailable';
+      setStatus(availability);
+      if (availability === 'downloading') timer = setTimeout(check, 1500);
     };
     void check();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [native, key]);
-  return native ? status : 'available';
+  }, [onDevice, localModel, key]);
+  return onDevice ? status : 'available';
 }
 
 export default function Main(prefs: Preferences) {
@@ -160,12 +165,13 @@ export default function Main(prefs: Preferences) {
     perform = restore;
     feedback = completed ? '翻译中，已完成 ' + completed + ' 段' : '正在翻译当前可见的内容…';
   } else if (setup) {
-    label = !model ? '正在检查本地模型…' : servicesType.isNativeAI(config.service) ? '设置本地模型' : '配置 ' + serviceName(config.service);
+    label = !model ? '正在检查本地模型…' : servicesType.isOnDevice(config.service) ? '设置本地模型' : '配置 ' + serviceName(config.service);
     icon = 'Settings';
     perform = () => settings('service');
     secondary = !!hasResults;
     feedback = available.reason ?? (model === 'unavailable' ? '网页翻译的本地模型暂不可用，可切换服务。'
-      : model === 'downloadable' ? '请先下载所需语言的本地模型。' : model === 'downloading' ? 'Chrome 正在下载本地模型。' : '');
+      : model === 'downloadable' ? '请先下载所需语言的本地模型。'
+      : model === 'downloading' ? (servicesType.isLocalModel(config.service) ? '正在下载本地模型。' : 'Chrome 正在下载本地模型。') : '');
     tone = 'warn';
   } else if (failed) {
     label = '重试 ' + failed + ' 段';
@@ -242,7 +248,7 @@ export default function Main(prefs: Preferences) {
         <Icon name="Captions" /><button type="button" className="subtitle-link" onClick={() => settings('video')}>
           <span>视频字幕</span>
           <small>{serviceName(subtitleService)} · {page.subtitles === 'off'
-            ? servicesType.isNativeAI(subtitleService) ? '本机处理' : '在线翻译' : subtitleLabels[page.subtitles]}</small>
+            ? servicesType.isOnDevice(subtitleService) ? '本机处理' : '在线翻译' : subtitleLabels[page.subtitles]}</small>
         </button>
         <Switch label="翻译视频字幕" checked={config.youtubeSubtitle} onChange={youtubeSubtitle => save({ youtubeSubtitle })} />
       </div>}

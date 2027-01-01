@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildKey, CACHE_PREFIX, type CacheKeyParams } from "../entrypoints/translate/cache-key";
+import { buildKey, CACHE_PREFIX, TINYTRANSLATE_CACHE_VERSION, type CacheKeyParams } from "../entrypoints/translate/cache-key";
 import { customModelString, services } from "../entrypoints/config/option";
 import { CHROME_PROMPT_VERSION } from "../entrypoints/providers/llm/chrome-prompt";
 
@@ -40,7 +40,7 @@ describe("buildKey — 纯缓存 key 拼接", () => {
     expect(keyA).not.toBe(keyB);
   });
 
-  it.each([services.deepseek, services.chromeTranslator, services.chromeGemma])("%s：原文语言列表不同 → key 不同，顺序无关", (service) => {
+  it.each([services.deepseek, services.chromeTranslator, services.chromeGemma, services.tinytranslate])("%s：原文语言列表不同 → key 不同，顺序无关", (service) => {
     const key = (sourceLanguages?: string[]) => buildKey("x", { ...base, service, sourceLanguages });
     const keys = new Set([key(), key(["en", "ja"]), key(["fr", "ko"]), key(["en"])]);
     expect(keys.size).toBe(4);
@@ -63,5 +63,18 @@ describe('Chrome 引擎缓存隔离', () => {
     expect(prompt).toContain(CHROME_PROMPT_VERSION);
     expect(translator).not.toBe(`${CACHE_PREFIX}_1_chromeTranslator__zh-Hans_hello`);
     expect(buildKey('hello', { ...native, sourceLanguages: ['ja'] })).not.toBe(translator);
+  });
+});
+
+describe('TinyTranslate 模型缓存隔离', () => {
+  const local = { ...base, service: services.tinytranslate, sourceLanguages: ['en'] };
+  it('注入 ttpack03-v1 版本标识且与其他服务隔离', () => {
+    expect(TINYTRANSLATE_CACHE_VERSION).toBe('ttpack03-v1');
+    const key = buildKey('hello', local);
+    expect(key).toContain(TINYTRANSLATE_CACHE_VERSION);
+    expect(key).not.toBe(buildKey('hello', { ...local, service: services.chromeTranslator }));
+    expect(key).not.toBe(buildKey('hello', { ...local, service: services.microsoft }));
+    expect(key).not.toBe(buildKey('hello', { ...local, to: 'en' }));
+    expect(key).not.toBe(buildKey('hello', { ...local, sourceLanguages: ['ja'] }));
   });
 });

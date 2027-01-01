@@ -15,11 +15,12 @@ import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
 import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
 
 // 把并发上限的实时读取注入翻译队列（队列本身不 import config，保持可单测）
-// 原生翻译逐段串行；大模型或支持微批处理的服务放行一批，由后台合并请求。
+// 原生翻译与本地模型逐段串行；大模型或支持微批处理的服务放行一批，由后台合并请求。
 configureQueue(() => {
   if (servicesType.isNativeAI(config.service)) {
     return chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1;
   }
+  if (servicesType.isLocalModel(config.service)) return 1;
   const batchSize = servicesType.batchSize(config.service);
   return batchSize ? Math.max(config.maxConcurrentTranslations, batchSize) : config.maxConcurrentTranslations;
 });
@@ -43,7 +44,7 @@ function showSlowModelHint() {
 }
 if (typeof window !== 'undefined') window.addEventListener('pagehide', cancelAllTranslations);
 
-// 页面侧的语言闸。Chrome 本地服务的原文语言过滤交给后台更准的检测器，这里只判断目标语言。
+// 页面侧的语言闸。仅 Chrome 原生服务将原文语言过滤交给后台检测器，本地下载模型保留常规 sourceLanguages 页面闸。
 export function shouldSkipByLanguage(text: string): boolean {
   return shouldSkipTranslation(text, config.to, servicesType.isNativeAI(config.service) ? [] : config.sourceLanguages);
 }

@@ -14,7 +14,8 @@ export type Need =
     | "model"
     | "proxy"
     | "customUrl"
-    | "nativeAI";
+    | "nativeAI"
+    | "localModel";
 
 export interface Provider {
     name: string;
@@ -31,6 +32,7 @@ export const PROVIDERS: Provider[] = [
     {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
     {name: services.google, kind: "machine", needs: [], bilingualOnly: true, batchSize: 15},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
+    {name: services.tinytranslate, kind: "machine", needs: ["localModel"]},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
 
@@ -52,6 +54,10 @@ export const nativeSettings = (c: Pick<Config, 'service' | 'sourceLanguages' | '
     engine: chromeEngineOf(c.service), sources: [...c.sourceLanguages], to: c.to,
 });
 
+export const localModelSettings = (c: Pick<Config, 'sourceLanguages' | 'to'>) => ({
+    sources: [...c.sourceLanguages], to: c.to,
+});
+
 // 派生视图：以下全部从 PROVIDERS 计算得出 ----------------------------------
 
 const setOf = (pred: (p: Provider) => boolean): Set<string> =>
@@ -70,6 +76,8 @@ export const servicesType = {
     useCustomUrl: setOf(needs("customUrl")),
 
     isNativeAI: (service: string) => !!providerOf(service)?.needs.includes("nativeAI"),
+    isLocalModel: (service: string) => !!providerOf(service)?.needs.includes("localModel"),
+    isOnDevice: (service: string) => servicesType.isNativeAI(service) || servicesType.isLocalModel(service),
     isMachine: (service: string) => servicesType.machine.has(service),
     isAI: (service: string) => servicesType.AI.has(service),
     isUseToken: (service: string) => servicesType.useToken.has(service),

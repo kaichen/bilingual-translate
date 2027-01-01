@@ -2,11 +2,12 @@ import { useRef, useState } from 'preact/hooks';
 import browser from 'webextension-polyfill';
 import { Icon, Select, ServiceSelect } from '@/components/Controls';
 import ChromeAISettings from '@/components/ChromeAISettings';
+import TinyTranslateSettings from '@/components/TinyTranslateSettings';
 import { languageName, serviceName, type Preferences } from '@/components/preferences';
 import { customModelString, defaultOption } from '../config/option';
 import type { Config } from '../config/model';
 import { validateConfig } from '../config/config-check';
-import { chromeEngineOf, models, nativeSettings, servicesType, subtitleServiceOf, urls } from '../providers/registry';
+import { chromeEngineOf, localModelSettings, models, nativeSettings, servicesType, subtitleServiceOf, urls } from '../providers/registry';
 import type { TranslationResponse, TranslateRequest } from '../utils/messages';
 import { translationError } from '../ui/error';
 import { Row } from './Sections';
@@ -19,6 +20,8 @@ export default function Service(prefs: Preferences) {
   const config = { ...saved, ...draft?.patch };
   const service = config.service;
   const native = servicesType.isNativeAI(service);
+  const localModel = servicesType.isLocalModel(service);
+  const onDevice = servicesType.isOnDevice(service);
   const ai = servicesType.isAI(service);
   const status = validateConfig(config);
   const source = config.sourceLanguages.map(languageName).join('、') || '自动检测';
@@ -94,7 +97,7 @@ export default function Service(prefs: Preferences) {
     <section>
       <h2>网页翻译引擎</h2>
       <ServiceSelect config={config} save={change} />
-      <p>{native ? '网页文字在设备上处理，首次使用可能需要下载模型。'
+      <p>{onDevice ? '网页文字在设备上处理，首次使用可能需要下载模型。'
         : servicesType.useCustomUrl.has(service) ? '网页文字将发送到你指定的接口。' :
         '翻译时，网页文字将发送给' + serviceName(service) + '。'}
         {servicesType.bilingualOnly(service) && ' 仅支持双语对照，固定使用官方接口。'}
@@ -112,6 +115,10 @@ export default function Service(prefs: Preferences) {
         <a href="#reading">调整语言</a>
       </Row>
       <ChromeAISettings key={JSON.stringify(nativeSettings(config))} settings={nativeSettings(config)} onReady={setModelReady} />
+    </section>}
+    {localModel && <section>
+      <h2>本地模型</h2>
+      <TinyTranslateSettings key={JSON.stringify(localModelSettings(config))} settings={localModelSettings(config)} onReadyChange={setModelReady} />
     </section>}
     {ai && <section key={service}>
       <h2>连接设置</h2>
@@ -162,7 +169,7 @@ export default function Service(prefs: Preferences) {
       <p>仅使用下方例句测试{ai && endpoint && !servicesType.useCustomUrl.has(service) ? '当前接口' : serviceName(service)}，不读取网页。</p>
       <div className="sample" aria-live="polite"><div>{example}</div>{test.result && <div>{test.result}</div>}</div>
       {test.error && <div role="alert" className="notice error">{test.error}</div>}
-      <button type="button" className="button primary" disabled={!!draft || !status.valid || test.busy || (native && !modelReady)} onClick={tryService}>
+      <button type="button" className="button primary" disabled={!!draft || !status.valid || test.busy || (onDevice && !modelReady)} onClick={tryService}>
         <Icon name="Languages" size={16} />{test.busy ? '正在测试…' : '测试翻译'}
       </button>
     </section>

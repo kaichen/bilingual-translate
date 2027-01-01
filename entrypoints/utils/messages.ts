@@ -1,6 +1,21 @@
 import type { Config } from '../config/model';
 import type { PagePreferences } from '../config/config';
-import type { ChromeAISettings } from '../providers/chrome-ai-types';
+import type { AIAvailability, ChromeAISettings } from '../providers/chrome-ai-types';
+
+// 本地下载式模型（如 TinyTranslate）的设置与状态契约。
+export interface LocalModelSettings {
+    sources: string[]; // 需要翻译的原文语言；空数组表示自动检测
+    to: string;
+}
+
+export interface LocalModelStatus {
+    availability: AIAvailability;
+    message: string;
+    progress?: number;
+    detail?: string;
+    cachedBytes?: number;
+    cachedLanguages?: string[];
+}
 
 // content / background / popup 之间的消息契约（可辨识联合，type 为判别字段）。
 // 纯类型模块：无运行时代码，价值在编译期对齐收发两端。
@@ -12,6 +27,9 @@ export type BackgroundMessage =
     | { type: 'clearSiteCache' }
     | { type: 'getChromeAIStatus'; settings: ChromeAISettings }
     | { type: 'initializeChromeAI'; settings: ChromeAISettings }
+    | { type: 'getLocalModelStatus'; settings: LocalModelSettings }
+    | { type: 'initializeLocalModel'; settings: LocalModelSettings }
+    | { type: 'clearLocalModelCache' }
     | { type: 'cancelTranslation'; requestId: string }
     | { type: 'getTranslationState'; tabId: number }
     | { type: 'pageStateChanged'; state?: PageState };
@@ -72,6 +90,9 @@ export interface PageTranslatedResponse {
     translated: boolean;
 }
 
+
+export type LocalModelStatusResponse = LocalModelStatus | { success: false; error: string };
+export type LocalModelActionResponse = { success: boolean; error?: string };
 
 export type TranslationResponse =
     | { success: true; result: string }

@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { PROVIDERS, servicesType, subtitleServiceOf, urls, models, type Need } from "@/entrypoints/providers/registry";
+import { PROVIDERS, localModelSettings, servicesType, subtitleServiceOf, urls, models, type Need } from "@/entrypoints/providers/registry";
 import { options, services } from "../entrypoints/config/option";
 
 // 锁定保留服务及其配置能力。
 const GOLDEN = {
-    machine: [services.microsoft, services.google, services.chromeTranslator, services.chromeGemma],
+    machine: [services.microsoft, services.google, services.chromeTranslator, services.tinytranslate, services.chromeGemma],
     AI: [services.custom, services.deepseek, services.openrouter],
     useToken: [services.custom, services.deepseek, services.openrouter],
     useModel: [services.custom, services.deepseek, services.openrouter],
@@ -14,7 +14,7 @@ const GOLDEN = {
 
 const GOLDEN_URL_KEYS = [services.custom, services.deepseek, services.openrouter];
 const GOLDEN_MODEL_KEYS = [services.custom, services.deepseek, services.openrouter];
-const NEED_VOCAB: Need[] = ["token", "model", "proxy", "customUrl", "nativeAI"];
+const NEED_VOCAB: Need[] = ["token", "model", "proxy", "customUrl", "nativeAI", "localModel"];
 
 describe("providers — 派生 servicesType 与黄金快照一致", () => {
     for (const [key, expected] of Object.entries(GOLDEN)) {
@@ -34,9 +34,9 @@ describe("providers — 派生 urls / models 键集一致", () => {
 });
 
 describe("providers — 单一真相源不变量", () => {
-    it("服务常量只包含七个保留服务", () => {
+    it("服务常量只包含八个保留服务", () => {
         expect(Object.values(services).sort()).toEqual([
-            "microsoft", "google", "chromeTranslator", "chromeGemma", "custom", "deepseek", "openrouter",
+            "microsoft", "google", "chromeTranslator", "tinytranslate", "chromeGemma", "custom", "deepseek", "openrouter",
         ].sort());
         expect(new Set(Object.values(services))).toEqual(new Set(PROVIDERS.map((p) => p.name)));
     });
@@ -60,7 +60,42 @@ describe("providers — 单一真相源不变量", () => {
 
 describe("providers — 视频字幕只用机器翻译", () => {
     it("机器翻译服务原样使用，大模型与 Chrome Gemma 改用微软", () => {
-        for (const s of [services.microsoft, services.google, services.chromeTranslator]) expect(subtitleServiceOf(s)).toBe(s);
+        for (const s of [services.microsoft, services.google, services.chromeTranslator, services.tinytranslate]) expect(subtitleServiceOf(s)).toBe(s);
         for (const s of [services.chromeGemma, services.deepseek, services.openrouter, services.custom]) expect(subtitleServiceOf(s)).toBe(services.microsoft);
+    });
+});
+
+describe("providers — 本地模型能力派生", () => {
+    it("isLocalModel 与 isOnDevice 精确区分本地下载模型与原生 AI", () => {
+        expect(servicesType.isLocalModel(services.tinytranslate)).toBe(true);
+        expect(servicesType.isNativeAI(services.tinytranslate)).toBe(false);
+        expect(servicesType.isOnDevice(services.tinytranslate)).toBe(true);
+
+        for (const s of [services.chromeTranslator, services.chromeGemma]) {
+            expect(servicesType.isLocalModel(s)).toBe(false);
+            expect(servicesType.isNativeAI(s)).toBe(true);
+            expect(servicesType.isOnDevice(s)).toBe(true);
+        }
+
+        for (const s of [services.microsoft, services.google, services.deepseek, services.openrouter, services.custom]) {
+            expect(servicesType.isLocalModel(s)).toBe(false);
+            expect(servicesType.isOnDevice(s)).toBe(false);
+        }
+    });
+
+    it("localModelSettings 返回浅拷贝后的语言设置", () => {
+        const sourceLanguages = ["en", "ja"];
+        const settings = localModelSettings({ sourceLanguages, to: "zh-Hans" });
+        expect(settings).toEqual({ sources: ["en", "ja"], to: "zh-Hans" });
+        sourceLanguages.push("fr");
+        expect(settings.sources).toEqual(["en", "ja"]);
+    });
+
+    it("tinytranslate 位于「机器翻译」分组下", () => {
+        const machineIdx = options.services.findIndex((o) => o.value === "machine");
+        const aiIdx = options.services.findIndex((o) => o.value === "ai");
+        const ttIdx = options.services.findIndex((o) => o.value === services.tinytranslate);
+        expect(ttIdx).toBeGreaterThan(machineIdx);
+        expect(ttIdx).toBeLessThan(aiIdx);
     });
 });

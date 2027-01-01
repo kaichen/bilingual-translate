@@ -121,8 +121,8 @@ export function Video({ config, save }: Preferences) {
       <Row label="翻译视频字幕" description="在播放器中打开 CC。没有可用字幕时，扩展保留原生显示。">
         <Switch label="翻译视频字幕" checked={config.youtubeSubtitle} onChange={youtubeSubtitle => save({ youtubeSubtitle })} />
       </Row>
-      <div className="notice"><Icon name={servicesType.isNativeAI(service) ? 'HardDrive' : 'Cloud'} size={17} />
-        {' '}{service !== config.service && '当前网页服务不支持字幕。'}字幕由{serviceName(service)}{servicesType.isNativeAI(service) ? '在本机' : '在线'}翻译为{languageName(config.to)}。
+      <div className="notice"><Icon name={servicesType.isOnDevice(service) ? 'HardDrive' : 'Cloud'} size={17} />
+        {' '}{service !== config.service && '当前网页服务不支持字幕。'}字幕由{serviceName(service)}{servicesType.isOnDevice(service) ? '在本机' : '在线'}翻译为{languageName(config.to)}。
         <a href="#reading">调整目标语言</a>
       </div>
     </section>
@@ -153,7 +153,7 @@ export function Appearance({ config, save }: Preferences) {
     </section>
     <section>
       <h2>请求速度</h2>
-      <Row label="最大并发数" description="所有标签页的云端请求共用此上限，默认 6 个。含字幕、输入框、拆批和重试。Chrome 本地模型独立调度。">
+      <Row label="最大并发数" description="所有标签页的云端请求共用此上限，默认 6 个。含字幕、输入框、拆批和重试。本地模型独立调度。">
         <input aria-label="最大并发数" type="number" min="1" max="100" step="1" value={config.maxConcurrentTranslations}
           onChange={e => {
             const n = e.currentTarget.valueAsNumber;

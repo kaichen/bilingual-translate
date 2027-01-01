@@ -4,6 +4,7 @@ import { customModelString, defaultOption } from "../config/option";
 
 // 协议变化时切换版本，旧 HTML 译文不可用于纯文本和占位符渲染。
 export const CACHE_PREFIX = "btcache_";
+export const TINYTRANSLATE_CACHE_VERSION = 'ttpack03-v1';
 
 export interface CacheKeyParams {
     service: string;
@@ -35,7 +36,11 @@ export function buildKey(message: string, c: CacheKeyParams): string {
     const service = c.service;
     const sources = [...new Set(c.sourceLanguages ?? [])].sort();
     const engine = servicesType.isNativeAI(service) ? chromeEngineOf(service) : '';
-    const version = engine === 'prompt' ? CHROME_PROMPT_VERSION : engine;
+    const version = engine === 'prompt'
+        ? CHROME_PROMPT_VERSION
+        : servicesType.isLocalModel(service)
+            ? TINYTRANSLATE_CACHE_VERSION
+            : engine;
     const model = c.model[service] === customModelString ? c.customModel[service] : c.model[service];
     const endpoint = servicesType.useCustomUrl.has(service) ? c.custom : c.proxy?.[service] || urls[service];
     const settings = servicesType.isAI(service) ? [

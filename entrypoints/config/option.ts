@@ -4,6 +4,7 @@ export const services = {
     google: "google",
     chromeTranslator: "chromeTranslator", // Chrome Translator API（本地专用翻译模型）
     chromeGemma: "chromeGemma", // Chrome Prompt API（本地 Gemma 4 大模型）
+    tinytranslate: "tinytranslate", // TinyTranslate 本地 WASM 翻译模型
     // 大模型翻译
     custom: "custom",
     deepseek: "deepseek",
@@ -62,6 +63,7 @@ export const options = {
         {value: services.microsoft, label: "微软翻译"},
         {value: services.google, label: "谷歌翻译"},
         {value: services.chromeTranslator, label: "Chrome 本地翻译"},
+        {value: services.tinytranslate, label: "TinyTranslate 本地翻译"},
         // 大模型翻译
         {value: "ai", label: "AI 翻译", disabled: true},
         {value: services.chromeGemma, label: "Chrome Gemma 4"},

@@ -43,3 +43,15 @@ test('短句近似平局时区分自动、明确指定和模型不支持的目�
     assert.equal(send(r, {to: 'en', sources: ['fr']}, policy), true);
     assert.equal(send(r, {to: 'fr', sources: ['ja', 'de']}, policy), false);
 });
+
+test('西里尔长段有字形相似性时用词覆盖约束原文列表，自动模式仍放行', () => {
+    const text = 'Проверка соответствия длинного фрагмента текста выбранному языку перевода.';
+    const runner = words => compose({
+        nonLatin: () => ({lang: 'ru', margin: 7}),
+        profile: () => ({words, grams: .47, frequent: 0}),
+    }, defaults);
+    const input = {text, to: 'en', sources: ['ru']};
+    assert.deepEqual(runner(.08).predict(input).ranges, []);
+    assert.deepEqual(runner(.08).predict({...input, sources: []}).ranges, [[0, text.length]]);
+    assert.deepEqual(runner(.2).predict(input).ranges, [[0, text.length]]);
+});

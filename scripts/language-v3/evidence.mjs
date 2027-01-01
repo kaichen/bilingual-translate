@@ -60,7 +60,8 @@ export function classify(input, models, options) {
             ((grams > .62 && d > 1 && !extra) || (grams > .51 && d > 1.2 && words > .07) ||
                 (grams > .37 && words + grams > .55 && frequent > 0));
         if (clear) return {...guess, length};
-        return {length, possible: grams > .31 && d > .35 ? 'ru' : undefined};
+        // 未确认的西里尔文本，仅凭字形不足以匹配用户指定的俄语原文。
+        return {length, possible: grams > .4 && words > .1 && d > .35 ? 'ru' : undefined};
     }
     if (lat < .75 * n) return {length};
     const result = scoreLatin(text, models.latin, models.lookup, options.weight, options.bias);

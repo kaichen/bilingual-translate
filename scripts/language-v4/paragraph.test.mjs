@@ -37,3 +37,21 @@ test('西里尔文字需有词或密集字组支持，异文字符、书目和�
     assert.equal(check('', {nonLatin: () => ({signed: -.2})}).lang, undefined);
     assert.equal(check('', {profile: () => ({grams: .46, words: 0})}).lang, undefined);
 });
+
+test('仅有页码、年份或排版不足以决定引用语言', () => {
+    const options = {annotations: true, imprints: true};
+    const check = (text, score = 30) => refine(text, {length: letters(text)}, {
+        profile: () => ({grams: .45, words: .12}),
+        nonLatin: () => ({signed: score}),
+        latin: () => { throw new Error('无弱候选时无需复核拉丁语系'); },
+    }, options).lang;
+    const book = 'Alice et Dan (1997). An illustrated introduction to the history of the city and its canals : 89–102.';
+    assert.equal(check(book), 'fr');
+    assert.equal(check(book.replace(' et ', ' and ')), undefined);
+    assert.equal(check(book.replace('1997', '')), undefined);
+    const paper = 'Петров\u00a0К.\u00a0В. История городских железных дорог // Наука и транспорт. 2010. С. 15–22.';
+    assert.equal(check(paper), 'ru');
+    assert.equal(check(paper, 3), undefined);
+    assert.equal(check(paper.replaceAll('\u00a0', ' ')), undefined);
+    assert.equal(check(paper.replace('транспорт', 'транспорті')), undefined);
+});

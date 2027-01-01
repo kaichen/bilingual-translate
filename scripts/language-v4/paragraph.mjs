@@ -74,7 +74,11 @@ function latin(text, original, result, models, options, n) {
 }
 
 // 仅在有本地注记、书名标点或明确的字母证据时复核跨字系引用。
-function annotations(original, text, result, {han, kana: syllables, cyr, lat}, n, models) {
+function annotations(original, text, result, {han, kana: syllables, cyr, lat}, n, models, imprints) {
+    const dated = imprints && !result.lang && /\b(?:1[5-9]|20)\d{2}\b/u.test(original);
+    // 跨语言书名只在出版年份、法语连接词、法式页码共同出现时按法语处理。
+    if (dated && lat === n && /\b(?:et|dans|par)\b/iu.test(original) &&
+        /\s:\s*\d+(?:\s*p\.|[–—-]\d+)/iu.test(original)) return 'fr';
     if (lat > .65 * n) {
         if (/^\s*\d{3,4}년/u.test(original)) return 'ko';
         if (han >= 2 && /^\s*\p{Script=Han}+[：:]/u.test(text) && !kana.test(original)) return 'zh-Hans';
@@ -92,6 +96,9 @@ function annotations(original, text, result, {han, kana: syllables, cyr, lat}, n
         if (/[їєіґ]/iu.test(clean)) return;
         const {words, grams, frequent} = models.profile(clean.replace(/[^\p{Script=Cyrillic}]+/gu, ' '), 'ru');
         const d = models.nonLatin(clean.replace(/[^а-яё]+/giu, ' ')).signed / Math.sqrt(cyr);
+        // 双斜线区分文章与期刊。排版约定不能单独越过字系和语言证据。
+        if (dated && cyr > n * .9 && d > 2 && grams > .33 && original.includes('//') &&
+            (original.match(/\u00a0/gu) ?? []).length >= 2 && !/[æăĕçö]|(?=\p{Script=Cyrillic})[^а-яё]/iu.test(original)) return 'ru';
         if (result.lang === 'uk' && clean !== text && d > 1 && grams > .6) return 'ru';
         if (result.possible === 'ru' && d > 1.2 && grams > .61 && words > .3 && frequent > 0) return 'ru';
         if (!result.lang && words > .35 && grams > .32 && d > .5 &&
@@ -108,6 +115,6 @@ export function refine(original, result, models, options) {
     const required = options.extraContext ? .9 : .95;
     if (!lang && !result.lang && cyr > required * n) lang = russian(text, models, cyr, options.extraContext);
     if (!lang && lat > .93 * n) lang = latin(text, original, result, models, options, n);
-    if (!lang && options.annotations) lang = annotations(original, text, result, props, n, models);
+    if (!lang && options.annotations) lang = annotations(original, text, result, props, n, models, options.imprints);
     return lang ? {lang} : result;
 }

@@ -1,0 +1,58 @@
+{
+  "gnumeric.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gnumeric/gnumeric_1.12.57.orig.tar.xz",
+    "sha256": "aff50b1b62340c24fccf453d5fad3e7fb73f4bc4b34f7e34b6c3d2d9af6a1e4f"
+  },
+  "gnucash.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/g/gnucash/gnucash_5.16.orig.tar.xz",
+    "sha256": "43aa7cc5769e1303888a1a80e99f6f18d979f62b469d2dfcd77b10277ad14310"
+  },
+  "DOCUMENT_IDS.tsv": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/DOCUMENT_IDS.tsv?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "88a8b0ff1eae47e83f60dcde01075b8c87d75ced59ca09e0af1eb539958e05d5"
+  },
+  "newstest2019-src.eng.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-src.eng.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "389e8f5796c66db4f646dfad33e1ec622d74767af5ef112b42a1f2cd814df3cc"
+  },
+  "newstest2019-ref.deu.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.deu.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "259d7406a07b63e6b5b9c4a22fb76b85e2578a3fa0a4e541a50f4f7348e5c1b2"
+  },
+  "newstest2019-ref.fra.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.fra.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "1dd80d337f6a75c6ed579a95f09ca9b85d87d6e488d0a428c5f89cca99553136"
+  },
+  "newstest2019-ref.spa.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.spa.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "1f3f0d2df95dbe000e46af9b281e5df84c5191c65f7d366cc41476fb336e5d0f"
+  },
+  "newstest2019-ref.ita.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.ita.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "e568982e6249a11a7ada13d5b00fe65ca722479e0399a7a761a905f340dd04d2"
+  },
+  "newstest2019-ref.por.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.por.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "ad2b8c2d91be6a17f9c0df0dd25e358b8de6168212b4bbc9718ea41c4df9ecd8"
+  },
+  "newstest2019-ref.rus.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.rus.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "a7e3601298b0368659a5c006c52809cf6792e02eb94bde9b9693333278d85732"
+  },
+  "newstest2019-ref.ukr.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.ukr.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "310112858e242ee930f53b2c00092b513dc7b4d2327ae6bb19e411a03c044db9"
+  },
+  "newstest2019-ref.jpn.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.jpn.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "4debd275d04414b71c95bad5f68e7275174e32a4ed33ece1b9a43a227aea2fca"
+  },
+  "newstest2019-ref.kor.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.kor.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "2b50fa9a121b595ac7d3b9e98d901e72bafe68dcd945109ceb1fbbe782193638"
+  },
+  "newstest2019-ref.zho-CN.txt": {
+    "url": "repos/MicrosoftTranslator/NTREX/contents/NTREX-128/newstest2019-ref.zho-CN.txt?ref=468c6b69c7f6a75d31d4743d9daba2af566cc18d",
+    "sha256": "8bcd6f0868d33f26c8da12f55a82f66088a7b60a5f7b0b1a99dcec51daa8054a"
+  }
+}

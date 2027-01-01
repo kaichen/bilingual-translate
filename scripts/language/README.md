@@ -1,5 +1,7 @@
 # 语言判断实验
 
+[查看盲测结果](RESULTS.md) · [冻结的开发集选型](selection.json) · [分项指标 CSV](results.csv)
+
 对照基线为 `676601c` 的网页正文语言判断。实验独立于扩展构建，所有命令在仓库根目录执行。原文和生成的训练文件只保留在 Git 忽略的 `.agents/out/language-v1/`。无需翻译服务、账号或浏览记录。
 
 ## 1. 语料
@@ -11,7 +13,7 @@ agent-python -B scripts/language/corpus.py --fetch
 agent-python -B -m unittest discover -s scripts/language -v
 ```
 
-[sources.json](sources.json) 固定下载版本与每个原文件的 SHA-256。[splits.json](splits.json) 冻结处理后的样本数和摘要。每行 JSON 包含来源 ID、语言、文本和分组 ID。训练程序仅可使用 `open/train.jsonl`。开发评分用 `open/dev.jsonl`。冻结方案后才用 `sealed` 下的三个分区评分。
+[sources.json](sources.json) 固定下载版本与每个原文件的 SHA-256。[splits.json](splits.json) 冻结处理后的样本数和摘要。每行 JSON 包含来源 ID、语言、文本和分组 ID。训练程序仅可使用 `open/train.jsonl`。开发评分用 `open/dev.jsonl`。冻结方案后才用 `sealed` 下的三个主分区和第 8 节的补充语料评分。
 
 | 分区 | 条数 | 来源和用途 |
 |---|---:|---|
@@ -41,7 +43,7 @@ mise exec -- pnpm exec node scripts/language/generator.mjs train mixed 500000 70
 - `mixed` 组合不同语言、不同翻译组的两句，随机交换顺序、分隔符和局部语言声明。`stress` 给单句加入标点、Emoji、版本号或技术术语，预期动作仍取决于原句。
 - `regression()` 重建 52 组长度边界和 72 组中外文行内／分段对照。分段对照的两个目标分别计分，共 320 个目标。
 
-每例的 `input` 只有原文、目标语言、可选原文列表、页面与局部语言提示。区间统一为 JS UTF-16 左闭右开。`expected` 区分应译、已是目标语言、原文范围外三类。候选只能读取 input，不能获取来源、套件、样本序号、真实边界或标签。
+每例的 `input` 只有原文、目标语言、可选原文列表、页面与局部语言提示。区间统一为 JS UTF-16 左闭右开。`expected` 区分应译、已是目标语言、原文范围外三类。候选只能读取 input。局部提示模拟可观察到的 DOM 区间，评分器不提供来源、套件、样本序号或期望动作。
 
 ## 3. 评估器和冻结协议
 
@@ -53,7 +55,7 @@ LANGUAGE_SEED=1981 mise exec -- pnpm --silent run language
 
 CI 只运行自拟小样本，含 happy-dom 和真实 DOM 抓取函数。完整评分在本地运行。B0 由 Vite 在内存中直接加载 `entrypoints/utils/common.ts`，调用 `shouldSkipTranslation`。它对应网页正文在送入普通翻译服务前的判断。未通过翻译服务或真实用户页面获取答案。
 
-通过 `pnpm --silent run language 路径.mjs 方案名…` 比较候选。模块导出 `create(api, name)`，返回含同步 `predict(input)` 的对象。api 是基线工具模块。输入只含 `text, to, sources, page, local, hints`，不可变；局部提示为 `{start,end,lang}`。输出 `{ranges: [[start,end], ...], nn: 实际前向次数}`，区间有序且互不重叠，越界或截断代理对终止评分。可选 `identify({text,page,local,hints})` 单独诊断单语识别，输出六种语言之一、other 或 undefined。该调用不计入送译耗时。
+通过 `pnpm --silent run language 路径.mjs 方案名…` 比较候选。模块导出 `create(api, name)`，返回含同步 `predict(input)` 的对象。api 是基线工具模块。输入只含 `text, to, sources, page, local, hints`，不可变。局部提示为 `{start,end,lang?}`。输出 `{ranges: [[start,end], ...], nn: 实际前向次数}`，区间有序且互不重叠，越界或截断代理对终止评分。可选 `identify({text,page,local,hints})` 单独诊断单语识别，评估器把输出归为六种语言之一、other 或 unknown。该调用不计入送译耗时。
 
 每次先跑同序 B0。若应译片段至少一个字母未覆盖，记一次漏译。已是目标语或列表外片段只要一个字母被覆盖，就分别记一次多送或范围外送译。一个目标的全部片段动作正确才得一分。统计相对 B0 的修复数与新增错误数，分别按应译、目标语和范围外片段总数计算三类错误率。各套件有独立分母。延迟按单线程逐例计时，预热 200 例，单位微秒，不含打包、DOM、评分和网络。
 

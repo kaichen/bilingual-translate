@@ -58,11 +58,14 @@ pnpm build
 ```bash
 pnpm run compile
 pnpm run test
+pnpm run test:language
 pnpm run build
 pnpm run test:browser
 ```
 
 推送到 `main` 或提交 PR 会运行上述检查。只有版本标签触发打包。
+
+语言判断测试使用本地小样本，无需下载语料。另见[离线实验与复现步骤](scripts/language/README.md)和[盲测结果](scripts/language/RESULTS.md)。实验模型未接入扩展。
 
 ### 构建 ZIP 和 CRX
 

@@ -1,7 +1,8 @@
 import json
 from unittest import TestCase, skipUnless
 
-from corpus import ROOT, collect_external, components, digest, key
+from corpus import CODES, ROOT, collect_external, components, digest, key
+from unseen import candidates
 
 
 class CorpusTest(TestCase):
@@ -23,6 +24,14 @@ class CorpusTest(TestCase):
         self.assertIsNone(collect_external(rows, set())["menu"])
         self.assertEqual(list(components([("1", "fr", "Menu", "Menu")], set())), [])
 
+    def test_unseen_excludes_known_languages_and_used_pages(self):
+        def span(tag):
+            return dict(primary=tag, labels=[tag], any_language_ok=False, text="Example")
+        pages = [dict(doc_id="used", spans=[span("abc_Latn")]),
+                 dict(doc_id="new", spans=[span("eng_Latn"), span("xyz_Latn")])]
+        self.assertEqual(list(candidates(pages, {"ts/used"})),
+                         [("unseen", "ts/new/1", "ts/new", "xyz_Latn", "Example")])
+
     @skipUnless((ROOT / "corpus.json").exists(), "本地未准备完整语料")
     def test_materialized_splits(self):
         manifest = json.loads((ROOT / "corpus.json").read_bytes())
@@ -42,3 +51,11 @@ class CorpusTest(TestCase):
             self.assertEqual(len(ids), len(seen))
             self.assertTrue(groups.isdisjoint(current))
             groups.update(current)
+        extra = ROOT / "sealed/unseen.jsonl"
+        if extra.exists():
+            for line in extra.read_bytes().splitlines():
+                row = json.loads(line)
+                self.assertNotIn(row["lang"].split("_")[0], CODES)
+                self.assertNotIn(row["group"], groups)
+                self.assertNotIn(key(row["text"]), seen)
+                seen.add(key(row["text"]))

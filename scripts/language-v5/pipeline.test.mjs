@@ -37,6 +37,12 @@ test('专名之间需有能独立识别的英语正文，书目、异文和本�
     }
 });
 
+test('法语专名之间需有不同的普通词，重复地名中的冠词不够', () => {
+    const strong = () => ({lang: 'fr', coverage: .8, margin: 16});
+    assert.equal(sentence('Les quartiers de Paris sont des lieux pour les artistes de Lyon et Marseille.', strong, 'fr'), true);
+    assert.equal(sentence('Paris et les Alpes, Nantes et les Vosges, Toulouse et les Pyrénées.', strong, 'fr'), false);
+});
+
 test('西里尔字母的长专名仍需字符证据，乌克兰字符和证据稀疏的页码引用可回退', () => {
     const article = 'Крупные сибирские города и старинные торговые пути восточной части страны.';
     const script = () => ({signed: 18});

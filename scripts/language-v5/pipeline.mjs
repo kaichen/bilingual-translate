@@ -12,7 +12,8 @@ const cautious = {...imprints, cautious: true};
 const syntax = {...cautious, syntax: true};
 const inflections = {...syntax, inflections: true};
 const coherence = {...inflections, coherence: true};
-export const candidates = {coherence, inflections};
+const connective = {...coherence, connective: true};
+export const candidates = {connective, coherence, inflections};
 
 // 仅复查完整语义单元。保留底层的分段、显式来源决策和实际前向次数。
 export function review(input, decision, audit) {
@@ -35,17 +36,23 @@ export function review(input, decision, audit) {
 }
 
 // 专名来自不同语言时，分开检查小写词。禁止让书目、异文字母或本地数字单独触发同语跳过。
-export function sentence(part, score) {
-    if (!/\b(?:they|she|he|is|was|were|has|had|this|are|its|his|her|it|who|which|their|will|became|have|with|later|during)\b/iu.test(part) ||
-        /[^\p{Script=Latin}\P{L}]|[ʻʽ।॥។]/u.test(part) || /[^\d\P{Nd}]/u.test(part.normalize('NFKC')) ||
+export function sentence(part, score, target = 'en') {
+    if (target === 'en' &&
+        !/\b(?:they|she|he|is|was|were|has|had|this|are|its|his|her|it|who|which|their|will|became|have|with|later|during)\b/iu.test(part)) return false;
+    if (/[^\p{Script=Latin}\P{L}]|[ʻʽ।॥។]/u.test(part) || /[^\d\P{Nd}]/u.test(part.normalize('NFKC')) ||
         /\b(?:isbn|doi|issn|oclc|pmid|vol|pp)\b|\d{2,4}[—–-]\d{2,4}\b/iu.test(part) ||
         (part.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu) ?? []).length < 3) return false;
     const words = part.match(/(?<!\p{L})\p{Ll}+/gu) ?? [];
     if (words.length < 3) return false;
     const text = words.join(' '), size = letters(text);
     if (size < 10) return false;
+    if (target === 'fr') {
+        // 同一个冠词重复出现可能只是地名。要求至少三种不同的常用词。
+        const markers = text.match(/\b(?:ne|est|son|ses|des|les|aux|par|sont|elle|pour|dans|du|plus|depuis|qui|avec|une|ou|cette|cet|sur|lui|il|aussi|comme|leur|ce|ceux|ont|dont|quand|fait|mais|ainsi)\b/gu);
+        if (new Set(markers).size < 3 || (part.match(/[êôâûî]/giu) ?? []).length >= 2) return false;
+    }
     const {lang, coverage, margin} = score(text);
-    return lang === 'en' && coverage > .65 && margin > Math.sqrt(size);
+    return lang === target && coverage > .65 && margin > (target === 'fr' ? 2 : 1) * Math.sqrt(size);
 }
 
 // 俄语音译人名和变格词会降低整词命中率。复核词尾时仍需常见字组和字符分类器共同支持。
@@ -89,6 +96,8 @@ export function create(data, options) {
         if (to === 'ru') return russian(part, sent, script, profile);
         if (options.syntax && ((to === 'en' && sent) || (to === 'fr' && !sent)) &&
             sentence(part, score)) return to !== 'en';
+        if (options.connective && ((to === 'fr' && sent) || (to === 'en' && !sent)) &&
+            sentence(part, score, 'fr')) return to !== 'fr';
         if (sent || (to !== 'en' && to !== 'fr')) return sent;
         if (options.coherence && unsupported(part, to, score, profile)) return true;
         const text = body(part);

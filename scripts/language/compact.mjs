@@ -1,14 +1,15 @@
 // 补充对照。按 Unicode 码点取 1–4 gram，累加 int8 嵌入后才还原浮点值。
 import { readFileSync } from 'node:fs';
 import { makeModel } from './search/common.mjs';
+import { LANGS as labels } from './search/code.mjs';
 
-const labels = ['zh-Hans', 'en', 'ja', 'ko', 'fr', 'ru', 'de', 'es', 'it', 'pt', 'uk'];
-const buckets = 16384;
-
-export function compactClassifier(linear = false) {
-    const width = linear ? labels.length : 12;
+export function compactClassifier(name = 'compact') {
+    if (!['compact', 'wide-linear', 'tiny'].includes(name)) throw new Error('未知量化候选 ' + name);
+    const linear = name === 'wide-linear';
+    const buckets = name === 'tiny' ? 8192 : 16384;
+    const width = linear ? labels.length : name === 'tiny' ? 8 : 12;
     const projectionSize = linear ? 0 : width * labels.length;
-    const bytes = readFileSync('.agents/out/language-v1/' + (linear ? 'wide-linear.bin' : 'compact.bin'));
+    const bytes = readFileSync('.agents/out/language-v1/' + name + '.bin');
     const n = width * buckets;
     if (bytes.length !== n + (width + projectionSize + labels.length) * 4) {
         throw new Error('量化权重长度不符');
@@ -39,6 +40,7 @@ export function compactClassifier(linear = false) {
             const pooled = hidden[k] * scale[k] / norm;
             hidden[k] = linear ? pooled : Math.tanh(pooled);
         }
+        const scores = new Float64Array(labels.length);
         let best = -Infinity, lang;
         for (const [i, label] of labels.entries()) {
             let score = bias[i];
@@ -46,13 +48,13 @@ export function compactClassifier(linear = false) {
             else for (let k = 0; k < width; k++) score += hidden[k] * projection[k * labels.length + i];
             if (label === page) score += 0.1;
             if (label === local) score += 0.2;
+            scores[i] = score;
             if (score > best) { best = score; lang = label; }
         }
-        return { lang, nn: Number(!linear) };
+        return { lang, scores, nn: Number(!linear) };
     };
 }
 
 export function create(api, name = 'compact') {
-    if (!['compact', 'wide-linear'].includes(name)) throw new Error('未知量化候选 ' + name);
-    return makeModel(compactClassifier(name === 'wide-linear'));
+    return makeModel(compactClassifier(name));
 }

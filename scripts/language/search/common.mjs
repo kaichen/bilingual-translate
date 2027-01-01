@@ -27,20 +27,24 @@ export function grams(clean, callback) {
     }
 }
 
-// 调用方可注入任意分类器；调用数由分类器按实际前向次数提供。
+export function shouldSend(lang, {to, sources}) {
+    return lang !== to && (!sources.length || sources.includes(lang));
+}
+
+// 调用方可注入任意分类器，调用数由分类器按实际前向次数提供。
 export function makeModel(classify, split = boundaries) {
     return {
         identify({text, page, local}) { return classify(text, page, local).lang; },
         predict({text, to, sources, page, local, hints}) {
-            const cuts = split(text, hints), ranges = [];
+            const cuts = split(text, hints), ranges = [], policy = {to, sources};
             let calls = 0;
             for (let i = 0; i + 1 < cuts.length; i++) {
                 const start = cuts[i], end = cuts[i + 1], part = text.slice(start, end);
                 if (!/\p{L}/u.test(part)) continue;
                 const hint = hints.find(h => h.start <= start && h.end >= end)?.lang;
-                const result = classify(part, page, hint ?? local, {to, sources});
+                const result = classify(part, page, hint ?? local, policy);
                 calls += result.nn;
-                if (result.lang !== to && (!sources.length || sources.includes(result.lang))) ranges.push([start, end]);
+                if (result.send ?? shouldSend(result.lang, policy)) ranges.push([start, end]);
             }
             return {ranges, nn: calls};
         },

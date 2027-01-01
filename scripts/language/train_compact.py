@@ -25,8 +25,13 @@ def features(text):
 
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--linear', action='store_true', help='同样本、特征和批次的线性 softmax 对照')
-linear = parser.parse_args().linear
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--linear', action='store_true', help='同样本、特征和批次的线性 softmax 对照')
+mode.add_argument('--tiny', action='store_true', help='给按需调用留出预算的 8192 × 8 网络')
+options = parser.parse_args()
+linear = options.linear
+if options.tiny:
+    BUCKETS, HIDDEN = 8192, 8
 features_by_row, targets = [], []
 for line in (ROOT / 'open/train.jsonl').open(encoding='utf8'):
     row = json.loads(line)
@@ -69,7 +74,7 @@ for epoch, rate in enumerate([.11, .09, .08, .06, .04, .02]):
 # 每个隐藏通道独立量化；投影与偏置保持 float32。
 scale = np.abs(emb).max(axis=0) / 127
 quantized = np.rint(emb / scale).astype('i1')
-dest = ROOT / ('wide-linear.bin' if linear else 'compact.bin')
+dest = ROOT / ('wide-linear.bin' if linear else 'tiny.bin' if options.tiny else 'compact.bin')
 tail = (scale, bias) if linear else (scale, proj, bias)
 dest.write_bytes(quantized.tobytes() + b''.join(w.astype('<f4').tobytes() for w in tail))
 print(dest.stat().st_size, 'bytes')

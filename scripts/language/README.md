@@ -104,6 +104,22 @@ agent-python -B scripts/language/train_compact.py --linear
 mise exec -- pnpm --silent run language scripts/language/compact.mjs wide-linear compact
 ```
 
+## 7. 按送译动作消歧
+
+```sh
+agent-python -B scripts/language/train_compact.py --tiny
+mise exec -- pnpm --silent run language scripts/language/decision.mjs rules stats wide-linear tiny compact blend-2-0
+LANGUAGE_SEED=1981 mise exec -- pnpm --silent run language scripts/language/decision.mjs wide-linear compact blend-2-0
+```
+
+沿用 [Coding Agent 的首轮搜索](search/SEARCH.md) 发现的句界、术语与局部提示规则。补充对引号、缩写、句首人名和跨文字体系边界的处理。假名或谚文能直接定语种时跳过模型。纯汉字仍做分类。没有训练语种使用的文字体系归入 other。模型只接收文本和语言提示。
+
+先给 11 种语言打分。把最高分与会导致相反动作的最高分相比。例如目标中文且不限来源时，英语和法语都应送译，英法之间的分歧无需额外计算。只翻法语时，同一分歧可以触发第二次判断。
+
+候选 `blend-阈值-系数` 用线性模型起判。动作分差小于阈值时，运行 8,192 桶 × 8 维的 int8 小网络，按「小网络分数 + 系数 × 线性分数」决策。系数 0 表示直接使用小网络。两份权重共 246,276 字节。阈值取 0.5、1、2、4、6，系数取 0、1、2、4。另有五个对照，分别为沿用扩展检测器、统计表、线性、小网络、大网络。
+
+开发集最优 `blend-2-0` 完整正确 30,257，修复 8,775，新增错误 31。共 302 个目标进入小网络，实际前向 309 次。换种子 1981 得 30,230，线性得 30,221，大网络得 30,231。第二个种子只做检查，不重新选型。未采用针对固定标题前缀的清洗或把短句强行并入下一句的规则，以免吞掉独立的外语句子。
+
 ## 限制
 
 来源语言是语料标注，未逐条人工复标。能够隔离下载分片中的翻译连通组和规范化重合，不能保证不同来源的语义近似改写完全隔离。跨来源测试是界面文本和合成网页片段，需与真实浏览器行为分开解释。

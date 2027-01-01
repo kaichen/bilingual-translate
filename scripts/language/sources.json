@@ -1,0 +1,29 @@
+{
+  "tatoeba": "https://huggingface.co/datasets/sentence-transformers/parallel-sentences-tatoeba/resolve/cec1343ab5a7a8befe99af4a2d0ca847b6c84743/en-{lang}/train-00000-of-00001.parquet",
+  "mediawiki": "https://gerrit.wikimedia.org/r/plugins/gitiles/mediawiki/core/+/858ee255edbe0da2ff8152df403cac2dba2c9948/languages/i18n/{lang}.json?format=TEXT",
+  "tessera": "https://huggingface.co/datasets/NagaYu/tessera-mixed-pages/resolve/5f6ad0afec81c12190494fe704015ca09406ad60/test.parquet",
+  "sha256": {
+    "de.parquet": "8f934bc249a6f4d4a0b954e5991672b5e5490bc0f1d7b153a16a9f2ee1a8a873",
+    "es.parquet": "b62747cc931b16ec95f265b37e3328c0ea9f211c2e0eb3ceb309d5932af37448",
+    "fr.parquet": "4dd3c9781dcc8de5a59f15630cad0592b6fcb8628e275e186f964eca6e709e7c",
+    "it.parquet": "8787e73d4384a024879d18309bf4d083af1af0229056e8a9b65e474fcea6f8bf",
+    "ja.parquet": "f80123c76d57fc02713772b043859b105b2fdcd99829b064b8328d572c617846",
+    "ko.parquet": "2637edc39ad3e6b3b9023fb058574026ed558e2679818718caa852826d3feaf9",
+    "mw-de.json": "5555f4351e139f8e80798c8b7d057d2383d74ca89ee72a06741dfc7728dfc670",
+    "mw-en.json": "a42401c156666a7f052ff2d53797843321deadf8b0d94a7d5a385ba4967f5014",
+    "mw-es.json": "dd5b6d803723aae4b626b6aa22651b13e4def765a173582d7150b0ac2cc70939",
+    "mw-fr.json": "e3a56427d88b2bc2d17725a4a150c7383d193e0765a54e312d7042871115f369",
+    "mw-it.json": "237b3b1510c36e5b46eb82165eb10e0a9943f5cb15000bb1214cc24b04b5edcd",
+    "mw-ja.json": "aad2e7fda63689b1b38d8c881955454013b7fe2c836a4669a8c35f373c545ae8",
+    "mw-ko.json": "f0d7a72c6c269ab22dc381dda1f49480bb96cb04db0a78474401d7111bc4cd13",
+    "mw-pt.json": "daaea438914fc9997686f27074afe3d3c10afb8bae9ca0018f3b63db34986edb",
+    "mw-ru.json": "882694e03b076ac68dcae5f39f545a2c900b6874d215717534558ff8063444c9",
+    "mw-uk.json": "e74362ed659b1f628b3083826da769314cae61ff36c658f1d6da8e2ea984c582",
+    "mw-zh-hans.json": "558632e04a03b6bb065dac605c16871a8b7bb51124325b85bbf175b82e4aff7b",
+    "pt.parquet": "c30b40b475670fb92201d625a23740285667c80df300b8d1b2d54bc1d670fee1",
+    "ru.parquet": "5bf0afedeeb68f9c61fe1d54e48ab3ada7ffc7a4a76735249adf3bb6459a154b",
+    "tessera.parquet": "36fc4d514a66e0c32f07c58767a734684f51707af376b63c7eddd679bf41e55d",
+    "uk.parquet": "e00fdb01c747cfd6e39d95cd40384bf3b846e13e8e57010cc10f281d15b13815",
+    "zh.parquet": "115b2bbcba4088b4119d042084189af61a1f70c811a86e30ac0ae3fe5720ce31"
+  }
+}

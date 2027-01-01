@@ -1,0 +1,22 @@
+{
+  "blind": {
+    "size": 10000,
+    "sha256": "a66326ced8ad5fffe96ecb67308fbf70af0ab79ef79d82c0f923e533f95dd137"
+  },
+  "dev": {
+    "size": 10000,
+    "sha256": "a9f47d0abe5ed009f32003cd3ee4389a3569637446a850e5a934b7561dbf7f92"
+  },
+  "page": {
+    "size": 17692,
+    "sha256": "88af711c48062f26b4055f95d69c5b0b3c67d88ec75641dee41136201c583dff"
+  },
+  "train": {
+    "size": 300000,
+    "sha256": "e72e8c75bf52a6721a8d5325d8ea0c1e0b33096d0ec0985181ee4ec44f89ef5e"
+  },
+  "ui": {
+    "size": 23763,
+    "sha256": "b686a597ac801c1cb3076113d8f4adb6c410affbc6e3c288b3c6155a44acd732"
+  }
+}

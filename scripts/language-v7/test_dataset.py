@@ -4,9 +4,26 @@ from unittest import TestCase, skipUnless
 
 from dataset import CODES, HERE, ROOT, context, digest, history, key, partitions, path_for
 from documents import RAW, aligned, files, pud
+from open_context import exclusions, sources
 
 
 class Inputs(TestCase):
+    @skipUnless((ROOT / 'open/unknown.json').exists(), '需要按文档生成开放上下文')
+    def test_development_alignment(self):
+        texts, ids = exclusions()
+        manifest = json.loads((HERE / 'open.json').read_bytes())
+        for name, rows in sources():
+            data = (ROOT / 'open' / (name + '.json')).read_bytes()
+            self.assertEqual(digest(data), manifest[name]['sha256'])
+            neighbors = json.loads(data)
+            self.assertTrue(set(neighbors) == {r['id'] for r in rows.values()})
+            self.assertTrue(all(len(items) <= 2 for items in neighbors.values()))
+            local = {key(t) for items in neighbors.values() for t in items}
+            self.assertTrue(texts.isdisjoint(local))
+            hashes = {digest(t.encode())[:32] for t in local}
+            self.assertTrue(ids.isdisjoint(hashes))
+            ids.update(hashes)
+
     def test_windows(self):
         first, left, target, right = [s * 25 for s in ('First ', 'Left ', 'Current ', 'Right ')]
         page = '\n'.join(['short', first, left, target, 'https://bad.test/' + first, right])

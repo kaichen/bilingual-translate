@@ -1,0 +1,38 @@
+{
+  "known": {
+    "size": 8559,
+    "neighbors": [
+      412,
+      613,
+      7534
+    ],
+    "sha256": "bd73c91706802a1d309616cfc27d8cfd5defd310c8840279f999882510456821"
+  },
+  "other": {
+    "size": 27789,
+    "neighbors": [
+      8039,
+      4561,
+      15189
+    ],
+    "sha256": "19a0db0f30e71ff811f26b6247b5ff2ad4ee3e747f65496cb0b6b3efb22c5044"
+  },
+  "wiki": {
+    "size": 17312,
+    "neighbors": [
+      1174,
+      1232,
+      14906
+    ],
+    "sha256": "ce87df85d7ffbebb71e28476ec7d7250d8b97dc576c8f95a7b787714de4a86aa"
+  },
+  "unknown": {
+    "size": 49182,
+    "neighbors": [
+      11541,
+      8571,
+      29070
+    ],
+    "sha256": "84befa81fb2f410deb43932ea652f4d15f7b48f76694b8785f5f2e74d1c0817b"
+  }
+}

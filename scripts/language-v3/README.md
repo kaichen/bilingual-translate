@@ -152,3 +152,9 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 运行 `mise exec -- pnpm exec node scripts/language-v3/experiment.mjs select b` 仅使用开放集选型。复核用 `verify b`。先提交冻结文件，再用 `final b` 评分一次。后一命令将摘要和总计写到 `.agents/out/language-v3/holdout-b.json`，按原字节保存为 `scripts/language-v3/result-b.json` 并提交。随后将参数换成 `c`。旧批次只读报告，不得重新评分。若源码迭代，使用对应冻结提交重放当时的开放集。
 
 冻结记录包括源码摘要、v2 记录摘要、各权重大小和摘要、选型顺序与参数、各组分母、结果计数和整例正误位图摘要。核对 v2 权重、B0 基线和 320 条回归。实际计时参与选型，只要求重放的门槛判断一致。正式评分先要求已提交的冻结文件与本地逐字节相同，再完整重放、独占创建该批次的本地标记，最后才通过 v2 校验并加载指定盲测数据。B 达标则 C 必须复用 B 的完整选择记录，仅批次字母可变。
+
+## 浏览器重放
+
+先验证 Chrome 能单独启动，再执行 `mise exec -- pnpm exec node scripts/language-v3/check-chrome.mjs names-soft`。冻结后用 `b` 或 `c` 代替候选名可核对冻结摘要。只加载开放数据，禁用网络，注入实际权重。每个输入对照 Node 的 UTF-16 区间和前向次数。用生产抓取器及 v2 实验适配器检验隐藏内容、受保护节点、链接身份、还原和迟到响应。翻译服务由本地函数代替。
+
+Chrome 159 预检中，names-soft 的 77,226 例结果逐一相同。五个主来源热态 p99 依次为 100、100、400、300、200 微秒。此处是识别耗时，不包括翻译服务，也不代表扩展已经切换默认实现。

@@ -37,6 +37,8 @@ class TrainingData(TestCase):
             ('media', 'ccfe611054c8d7b3fbf876d8597dc2f741fc42e81c8f11cca73615c8c21a15aa'),
             ('calibration', '18fe8bf3413c7d84248fac17d3c655364a23fba0f9d5c7f08bce923e8f97c495'),
             ('extended', '7ee3e0f3c4198a846fdf81e5793978dac13b637a2546071fac3a5e4c01c34b57'),
+            ('players', '90a5a9dc8f40011fb9da225f12fe632cea64c60048f0fcf0495e814e00968b10'),
+            ('cut', 'e2b748a4663b6bfcb52c823308139eb427f139e9d45d83e91336c81f2b954a48'),
         ]:
             check = ROOT / 'open' / (file + '.jsonl')
             if not check.exists():

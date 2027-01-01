@@ -1,0 +1,14 @@
+{
+  "smplayer.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/s/smplayer/smplayer_24.5.0+ds.orig.tar.xz",
+    "sha256": "ef4889aec1ca8cc31ee70296fc227f231d0026eedf3274435b7b3982002a1540"
+  },
+  "shotcut.tar.xz": {
+    "url": "https://deb.debian.org/debian/pool/main/s/shotcut/shotcut_25.03.29+ds.orig.tar.xz",
+    "sha256": "c80211eaab9ee19e987f5ab633cb424f6ab6bb37543a97e6ce0f21d5e1ae4c0a"
+  },
+  "qmmp.tar.bz2": {
+    "url": "https://deb.debian.org/debian/pool/main/q/qmmp/qmmp_2.2.4.orig.tar.bz2",
+    "sha256": "489db0dd2bed32ba3cae5ab8b2f80d31e97e81bdfc5dbd7c82487c29e325cf81"
+  }
+}

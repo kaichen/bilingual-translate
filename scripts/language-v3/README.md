@@ -193,3 +193,9 @@ B 报告提交在 `3151f01`。不读取该轮逐例误差。用 `agent-python -B
 对照 `context` 和 `references`。有年份的外文书目可以从开头的汉字标题和末尾的西里尔文字注记取得线索。含连续正文时不这样处理。对以大写词开头且频繁出现书目编号或混合字系的条目保留未知回退。对原先被页码规则误判的连贯正文再核对词汇和三元组覆盖率。
 
 `references` 在六目标语压力测试中将已知语种百科的漏译和多送从 31/46 降至 27/41，原未见语种及扩展未见语种漏译从 134、335 降至 130、328。固定开放输入上，正文多送 10 → 9，百科与未见语种的范围外送译分别 2 → 1、37 → 36，其他主计数不变。直接把大写多且含年份的段落判为未知会使正常书目多送，未采用。
+
+## Qt 多媒体开放开发集
+
+`agent-python -B scripts/language-v3/qt.py --fetch` 下载[固定版本](qt.json)的源码包。用 [SMPlayer](https://deb.debian.org/debian/pool/main/s/smplayer/) 和 [Qmmp](https://deb.debian.org/debian/pool/main/q/qmmp/) 组成播放器组，用 [Shotcut](https://deb.debian.org/debian/pool/main/s/shotcut/) 组成编辑器组。只读取各项目贡献者的 Qt 翻译资源。跳过复数、未完成和模板文本。按原文组隔离，先排除前面所有分区，再排除两组间重叠。不使用这些原文训练权重。
+
+`mise exec -- pnpm exec node scripts/language-v3/compare.mjs references --qt` 可复现。播放器 1,338 组、14,908 条，漏译 37/8,228，同语多送 44/3,586。编辑器 1,270 组、11,691 条，漏译 23/6,304，同语多送 34/3,034。两组都是额外开放开发输入，不替代正式评测。

@@ -25,3 +25,11 @@ export function editor(seed = 6202) {
 export function extended(seed = 6203) {
     return diagnostic('extended', 'extended.jsonl', '7ee3e0f3c4198a846fdf81e5793978dac13b637a2546071fac3a5e4c01c34b57', seed);
 }
+
+export function players(seed = 6204) {
+    return diagnostic('players', 'players.jsonl', '90a5a9dc8f40011fb9da225f12fe632cea64c60048f0fcf0495e814e00968b10', seed);
+}
+
+export function cut(seed = 6205) {
+    return diagnostic('cut', 'cut.jsonl', 'e2b748a4663b6bfcb52c823308139eb427f139e9d45d83e91336c81f2b954a48', seed);
+}

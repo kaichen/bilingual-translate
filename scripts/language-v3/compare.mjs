@@ -3,7 +3,7 @@ import { baseline, development, evaluate, production } from '../language/evaluat
 import { suites } from '../language/v2/banks.mjs';
 import { gates, rank, select } from './gates.mjs';
 import { compose, load, resources } from './pipeline.mjs';
-import { editor, office } from './validation.mjs';
+import { cut, editor, office, players } from './validation.mjs';
 import { variants } from './variants.mjs';
 
 export function study(rows, runner, reference) {
@@ -17,9 +17,10 @@ export function size(data) {
 
 if (import.meta.main) {
     const args = process.argv.slice(2);
-    const names = args.filter(name => name !== '--diagnostics');
+    const names = args.filter(name => !['--diagnostics', '--qt'].includes(name));
     const sets = {...await suites(), legacy: development()};
     if (args.includes('--diagnostics')) Object.assign(sets, {editor: editor(), office: office()});
+    if (args.includes('--qt')) Object.assign(sets, {players: players(), cut: cut()});
     const initial = baseline(await production('utils/common.ts'));
     const reference = {}, base = {}, candidates = {};
     for (const [key, rows] of Object.entries(sets)) {

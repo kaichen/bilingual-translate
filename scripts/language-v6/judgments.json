@@ -1,0 +1,65 @@
+{
+  "a": {
+    "size": 10433,
+    "sha256": "d71b10471417a768c34569ab21deb8faabaf9d56a0f321267d52487084efc508"
+  },
+  "b": {
+    "size": 10433,
+    "sha256": "98655f8bfc600e0b3cf4cd67cfb479474e62f51830103cfff92d899c511705f8"
+  },
+  "h/unknown": {
+    "size": 2561,
+    "groups": 2561,
+    "languages": 88,
+    "sha256": "b1ae23576ff2d3305b664755f66856154c9d15184a522fd1c10bf273fb99bdd7",
+    "categories": {
+      "other": 2458,
+      "unclear": 5,
+      "known": 73,
+      "mixed": 4,
+      "disagree": 21
+    },
+    "changed": 73
+  },
+  "h/wiki": {
+    "size": 2640,
+    "groups": 2640,
+    "languages": 12,
+    "sha256": "2152230fd45ea0af9d3c764a42dd3de2e1e8dae604a7985c5baf2d57de1f9786",
+    "categories": {
+      "known": 2623,
+      "other": 3,
+      "unclear": 2,
+      "disagree": 11,
+      "mixed": 1
+    },
+    "changed": 38
+  },
+  "i/unknown": {
+    "size": 2592,
+    "groups": 2592,
+    "languages": 88,
+    "sha256": "3fe406d4ad6352d2751d47b6a9e768244826af0c01ecc4b952a92f2d5bb05a96",
+    "categories": {
+      "other": 2498,
+      "known": 75,
+      "disagree": 13,
+      "unclear": 2,
+      "mixed": 4
+    },
+    "changed": 75
+  },
+  "i/wiki": {
+    "size": 2640,
+    "groups": 2640,
+    "languages": 12,
+    "sha256": "78c592a4360c63c9e39e12812b18663b1ae70ecfd97f686f0e3a9d4ea0ad7c2d",
+    "categories": {
+      "known": 2610,
+      "disagree": 23,
+      "other": 4,
+      "unclear": 3
+    },
+    "changed": 26
+  }
+}

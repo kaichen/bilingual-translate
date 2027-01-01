@@ -22,6 +22,11 @@ function load(part, name) {
     return rows;
 }
 
+// 仅在开放数据上改变用户偏好。盲测始终使用各批次预先固定的种子。
+export function openCases(name, seed) {
+    return isolated(load('open', name), name, seed);
+}
+
 // 用真实 DOM 节点和生产提取器构造输入。页面不含语言标签，分段位置只从提取结果取得。
 function capture(api, left, right, useBreak) {
     const p = document.createElement('p');

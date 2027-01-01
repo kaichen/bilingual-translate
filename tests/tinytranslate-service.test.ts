@@ -193,6 +193,7 @@ function makeTask(origin: string, overrides: {
     to?: string;
     purpose?: 'page' | 'subtitle' | 'test' | 'input';
     priority?: 'interactive' | 'current' | 'visible' | 'prefetch';
+    batchOrder?: { batch: number; index: number };
     signal?: AbortSignal;
     timeout?: number;
 } = {}) {
@@ -213,6 +214,7 @@ function makeTask(origin: string, overrides: {
         overrides.signal,
         overrides.timeout,
         overrides.priority ?? 'visible',
+        overrides.batchOrder,
     );
 }
 
@@ -1008,5 +1010,32 @@ describe('PaceAPI 优先路由', () => {
         }));
         await expect(host.translate(task('Hello', 'test', controller.signal))).rejects.toMatchObject({ name: 'AbortError' });
         expect(mock.sent).toHaveLength(0);
+    });
+
+    it('滚动批次排队时最近进入批次优先，同批次按阅读顺序出队', async () => {
+        const store = new TinyTranslatePackStore(() => createMockIdbFactory());
+        await seedPair(store);
+        const mock = createMockBridge();
+        const host = new TinyTranslateHost({ store, bridge: mock.bridge, concurrency: 1, idleMs: 60_000 });
+        const long = (label: string) => `${label}: ` + 'word '.repeat(50);
+
+        const pGate = host.translate(makeTask(long('Gate'), { priority: 'visible', batchOrder: { batch: 1, index: 0 } }));
+        await vi.waitFor(() => expect(mock.sent.length).toBe(1));
+
+        const pB1 = host.translate(makeTask(long('B1-1'), { priority: 'visible', batchOrder: { batch: 1, index: 1 } }));
+        const pB2_1 = host.translate(makeTask(long('B2-1'), { priority: 'visible', batchOrder: { batch: 2, index: 1 } }));
+        const pB2_0 = host.translate(makeTask(long('B2-0'), { priority: 'visible', batchOrder: { batch: 2, index: 0 } }));
+
+        const order: string[] = [];
+        for (let i = 0; i < 4; i++) {
+            await vi.waitFor(() => expect(mock.sent.length).toBe(i + 1));
+            const cmd = mock.sent[i] as Extract<OffscreenCommand, { type: 'translate' }>;
+            order.push(cmd.text.split(':')[0]);
+            mock.emit({ type: 'done', id: cmd.id, backend: 'wasm-pool', text: `ok-${i}`, ms: 1, steps: 1 });
+        }
+
+        await Promise.all([pGate, pB1, pB2_1, pB2_0]);
+        expect(order).toEqual(['Gate', 'B2-0', 'B2-1', 'B1-1']);
+        await host.closeOffscreen();
     });
 });

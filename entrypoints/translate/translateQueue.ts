@@ -3,15 +3,15 @@
  * 控制并发翻译任务的数量，避免同时进行过多翻译请求
  */
 
-import { requestOrder } from './priority';
-import type { RequestPriority } from '../utils/messages';
+import { compareRequestOrder, requestOrder, type RequestOrder } from './priority';
+import type { RequestBatchOrder, RequestPriority } from '../utils/messages';
 import { TranslationCancelledError } from './errors';
 
 // 注意：本模块刻意不 import config —— 并发上限由 configureQueue 边缘注入，以保持纯队列逻辑可单测
 
 // 队列状态
 let activeTranslations = 0; // 当前活跃的翻译任务数量
-let pendingTranslations: Array<{ run: () => Promise<any>; cancel: () => void; order: number }> = []; // 等待执行的翻译任务队列
+let pendingTranslations: Array<{ run: () => Promise<any>; cancel: () => void; order: RequestOrder }> = []; // 等待执行的翻译任务队列
 
 // 调试相关
 const isDev = process.env.NODE_ENV === 'development';
@@ -34,7 +34,13 @@ function getMaxConcurrentTranslations(): number {
  * @param translationTask 翻译任务函数, 需要返回Promise
  * @returns 返回一个Promise，当任务执行完成时resolve
  */
-export function enqueueTranslation<T>(translationTask: () => Promise<T>, signal?: AbortSignal, priority: RequestPriority = 'visible'): Promise<T> {
+export function enqueueTranslation<T>(
+  translationTask: () => Promise<T>,
+  signal?: AbortSignal,
+  priority: RequestPriority = 'visible',
+  batchOrder?: RequestBatchOrder,
+  onReprioritizeReady?: (update: (priority: RequestPriority, batchOrder?: RequestBatchOrder) => void) => void,
+): Promise<T> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new TranslationCancelledError());
 
@@ -70,15 +76,27 @@ export function enqueueTranslation<T>(translationTask: () => Promise<T>, signal?
       }
     }
 
+    function insertPending(entry: { run: () => Promise<any>; cancel: () => void; order: RequestOrder }) {
+      const index = pendingTranslations.findIndex(item => compareRequestOrder(item.order, entry.order) > 0);
+      if (index < 0) pendingTranslations.push(entry);
+      else pendingTranslations.splice(index, 0, entry);
+    }
+
     signal?.addEventListener('abort', cancel, { once: true });
     if (activeTranslations < getMaxConcurrentTranslations()) {
       activeTranslations++;
       void run();
     } else {
-      const order = requestOrder(priority);
-      const index = pendingTranslations.findIndex(item => item.order > order);
-      if (index < 0) pendingTranslations.push({ run, cancel, order });
-      else pendingTranslations.splice(index, 0, { run, cancel, order });
+      const entry = { run, cancel, order: requestOrder(priority, batchOrder) };
+      insertPending(entry);
+      onReprioritizeReady?.((nextPriority, nextBatchOrder) => {
+        if (running || settled) return;
+        const idx = pendingTranslations.indexOf(entry);
+        if (idx < 0) return;
+        pendingTranslations.splice(idx, 1);
+        entry.order = requestOrder(nextPriority, nextBatchOrder);
+        insertPending(entry);
+      });
     }
   });
 }

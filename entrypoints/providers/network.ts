@@ -1,10 +1,10 @@
-import { requestOrder } from '../translate/priority';
+import { compareRequestOrder, requestOrder, type RequestOrder } from '../translate/priority';
 import type { ProviderTask } from './request';
 
 // 页面只控制准备中的段数。这里在所有标签页、协议、拆批与重试之间分配真实网络名额。
 interface Waiting {
     task: ProviderTask;
-    order: number;
+    order: RequestOrder;
     run: () => Promise<void>;
 }
 const waiting: Waiting[] = [];
@@ -28,7 +28,7 @@ function schedule<T>(task: ProviderTask, work: () => Promise<T>): Promise<T> {
         };
         const job: Waiting = {
             task,
-            order: requestOrder(task.priority),
+            order: requestOrder(task.priority, task.batchOrder),
             async run() {
                 signal.removeEventListener('abort', cancel);
                 try {
@@ -44,7 +44,7 @@ function schedule<T>(task: ProviderTask, work: () => Promise<T>): Promise<T> {
             },
         };
         signal.addEventListener('abort', cancel, { once: true });
-        const index = waiting.findIndex(other => other.order > job.order);
+        const index = waiting.findIndex(other => compareRequestOrder(other.order, job.order) > 0);
         if (index < 0) waiting.push(job);
         else waiting.splice(index, 0, job);
         drain();

@@ -51,6 +51,12 @@ export type ExtMessage = BackgroundMessage | ContentMessage;
 
 export type TranslationPurpose = 'page' | 'subtitle' | 'test' | 'input';
 export type RequestPriority = 'interactive' | 'current' | 'visible' | 'prefetch';
+export interface RequestBatchOrder {
+    /** 单调递增的视野进入批次号；更大表示最近进入，优先执行。 */
+    batch: number;
+    /** 同一批次内的文档阅读顺序（从上到下，从 0 递增）；更小优先执行。 */
+    index: number;
+}
 export interface TranslateRequest {
     type: 'translate';
     origin: string;
@@ -60,6 +66,7 @@ export interface TranslateRequest {
     requestId: string;
     timeout?: number;
     priority?: RequestPriority;
+    batchOrder?: RequestBatchOrder;
     useCache?: boolean;
 }
 

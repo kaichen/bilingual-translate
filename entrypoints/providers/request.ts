@@ -1,12 +1,12 @@
 import { customModelString, defaultOption } from '../config/option';
 import type { Config } from '../config/model';
 import { TranslationCancelledError } from '../translate/errors';
-import type { TranslationPurpose, RequestPriority } from '../utils/messages';
+import type { TranslationPurpose, RequestBatchOrder, RequestPriority } from '../utils/messages';
 import { servicesType, urls } from './registry';
 
 // 仅在后台创建。批次键不含令牌、接口或提示词，所有请求参数都取自同一时刻。
 export function providerTask(config: Config, service: string, origin: string, owner: string, purpose: TranslationPurpose,
-    signal = new AbortController().signal, timeout?: number, priority: RequestPriority = 'visible') {
+    signal = new AbortController().signal, timeout?: number, priority: RequestPriority = 'visible', batchOrder?: RequestBatchOrder) {
     const { routeId, service: selected } = config;
     const to = purpose === 'input' ? config.inputBoxTranslationTarget : config.to;
     const model = config.model[service] === customModelString ? config.customModel[service] : config.model[service];
@@ -22,7 +22,7 @@ export function providerTask(config: Config, service: string, origin: string, ow
             pace: config.tinyTranslatePaceApi.enabled ? { ...config.tinyTranslatePaceApi } : undefined,
             webGpu: config.tinyTranslateWebGpu,
         } : undefined,
-        origin, route, batchKey, purpose, signal, timeout, priority,
+        origin, route, batchKey, purpose, signal, timeout, priority, batchOrder,
         limit: () => Math.max(1, Math.min(100, Math.floor(config.maxConcurrentTranslations) || 6)),
         check() {
             if (routeId !== config.routeId || selected !== config.service ||

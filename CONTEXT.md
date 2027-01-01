@@ -58,7 +58,7 @@
 
 ## 正文和站点规则
 
-`main/dom.ts` 将候选项归一为整块元素或同一父节点下的一组相邻节点。普通文章优先观察段落与标题，在可见时提取内容。混排列表、引用和评论仍按整个容器分组。`main/trans.ts` 跟踪可见性、原文变化、移除和还原。X 的时间线根、展开和路由处理在 `main/site-rules/x-timeline.ts`。
+`main/dom.ts` 将候选项归一为整块元素或同一父节点下的一组相邻节点。普通文章优先观察段落与标题，在可见时提取内容。混排列表、引用和评论仍按整个容器分组。`main/trans.ts` 跟踪可见性、原文变化、移除和还原。视口观察器向下多预译一屏（`rootMargin` 底部 `100%`），滚动时按最近进入批次优先、批次内先视口后预取并按阅读顺序调度；仍在排队中的旧批次预取段落滚入视口后随最新批次提权。X 的时间线根、展开和路由处理在 `main/site-rules/x-timeline.ts`。
 
 `main/site-rules/index.ts` 注册每个站点的 `SiteRule`。数组形式的 `selector` 用首项批量扫描，悬停时依次向上查找。用 `ignoreSelector` 排除区域，`rootsSelector` 限制范围，`segmentSelector` 拆分容器。`autoScan: false` 关闭通用遍历。`skipNode` 补充单节点判定。`expand` 指定显示对照译文时需要解除截断的层级。扫描期间不写样式。
 

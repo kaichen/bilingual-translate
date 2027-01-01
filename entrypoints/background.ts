@@ -71,7 +71,8 @@ async function translate(message: TranslateRequest, owner: string, site?: string
     const timer = onDevice ? undefined : setTimeout(() => controller.abort(new DOMException('翻译请求超时', 'TimeoutError')), budget);
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
-        const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority);
+        const batchOrder = priority === 'visible' || priority === 'prefetch' ? message.batchOrder : undefined;
+        const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority, batchOrder);
         // 页面已在切段前占位。字幕、输入框和直接消息在同一服务入口补齐保护。
         const result = await translateWithProtectedUrls(origin, async text => {
             const beam = servicesType.isLocalModel(service) ? decodeBeam(text, purpose, priority) : undefined;

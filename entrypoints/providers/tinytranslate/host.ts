@@ -1,7 +1,7 @@
 import { paceTranslate } from './paceapi';
 import { decodeBeam, workerCount } from './policy';
-import { requestOrder } from '../../translate/priority';
-import type { RequestPriority } from '../../utils/messages';
+import { compareRequestOrder, requestOrder, type RequestOrder } from '../../translate/priority';
+import type { RequestBatchOrder, RequestPriority } from '../../utils/messages';
 import type { ProviderTask } from '../request';
 import {
     formatBytesMiB,
@@ -107,7 +107,8 @@ interface QueuedDirectJob {
     beam: number;
     ctrlMask: number;
     priority: RequestPriority;
-    order: number;
+    batchOrder?: RequestBatchOrder;
+    order: RequestOrder;
     signal: AbortSignal;
     timeout?: number;
     check: () => void;
@@ -124,7 +125,8 @@ interface BatchItem {
     beam: number;
     ctrlMask: number;
     priority: RequestPriority;
-    order: number;
+    batchOrder?: RequestBatchOrder;
+    order: RequestOrder;
     signal: AbortSignal;
     timeout?: number;
     check: () => void;
@@ -451,7 +453,7 @@ export class TinyTranslateHost {
             const queueRef = this.directQueue;
             const job: QueuedDirectJob = {
                 ...jobInit,
-                order: requestOrder(jobInit.priority),
+                order: requestOrder(jobInit.priority, jobInit.batchOrder),
                 resolve,
                 reject,
                 cancel() {
@@ -464,7 +466,7 @@ export class TinyTranslateHost {
             };
             job.signal.addEventListener('abort', job.cancel, { once: true });
 
-            const insertAt = this.directQueue.findIndex(item => item.order > job.order);
+            const insertAt = this.directQueue.findIndex(item => compareRequestOrder(item.order, job.order) > 0);
             if (insertAt < 0) this.directQueue.push(job);
             else this.directQueue.splice(insertAt, 0, job);
 
@@ -490,7 +492,7 @@ export class TinyTranslateHost {
             const groupRef = group;
             const item: BatchItem = {
                 ...init,
-                order: requestOrder(init.priority),
+                order: requestOrder(init.priority, init.batchOrder),
                 resolve,
                 reject,
                 settled: false,
@@ -507,7 +509,9 @@ export class TinyTranslateHost {
                 },
             };
             item.signal.addEventListener('abort', item.queueCancel, { once: true });
-            group.items.push(item);
+            const insertAt = group.items.findIndex(existing => compareRequestOrder(existing.order, item.order) > 0);
+            if (insertAt < 0) group.items.push(item);
+            else group.items.splice(insertAt, 0, item);
 
             this.drainQueue(false);
         });
@@ -526,14 +530,14 @@ export class TinyTranslateHost {
             }
             const ready = flushBacklog || group.timerExpired || this.isGroupFull(group);
             if (!ready) continue;
-            if (!bestGroup || group.items[0].order < bestGroup.items[0].order) {
+            if (!bestGroup || compareRequestOrder(group.items[0].order, bestGroup.items[0].order) < 0) {
                 bestGroup = group;
             }
         }
 
         const nextDirect = this.directQueue[0] ?? null;
 
-        if (nextDirect && (!bestGroup || nextDirect.order <= bestGroup.items[0].order)) {
+        if (nextDirect && (!bestGroup || compareRequestOrder(nextDirect.order, bestGroup.items[0].order) <= 0)) {
             this.directQueue.shift();
             nextDirect.signal.removeEventListener('abort', nextDirect.cancel);
 
@@ -1049,6 +1053,7 @@ export class TinyTranslateHost {
                 beam,
                 ctrlMask: resolved.ctrlMask,
                 priority: task.priority,
+                batchOrder: task.batchOrder,
                 signal: task.signal,
                 timeout: task.timeout,
                 check: task.check,
@@ -1071,6 +1076,7 @@ export class TinyTranslateHost {
             beam,
             ctrlMask: resolved.ctrlMask,
             priority: task.priority,
+            batchOrder: task.batchOrder,
             signal: task.signal,
             timeout: task.timeout,
             check: task.check,

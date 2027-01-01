@@ -4,6 +4,7 @@ import { decodeBeam } from '../providers/tinytranslate/policy';
  * 整合翻译队列管理，作为翻译函数和后台翻译服务之间的中间层
  */
 
+import { compareRequestOrder, requestOrder, type RequestOrder } from './priority';
 import { enqueueTranslation, configureQueue } from './translateQueue';
 import browser from 'webextension-polyfill';
 import { nextRequestId } from './request-id';
@@ -13,7 +14,7 @@ import { TranslationCancelledError } from './errors';
 import { chromeEngineOf, providerOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
 import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
-import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
+import type { TranslationResponse, TranslateRequest, RequestBatchOrder, RequestPriority } from '../utils/messages';
 
 // 把并发上限的实时读取注入翻译队列（队列本身不 import config，保持可单测）
 // 原生翻译按引擎决定并发；本地下载模型放行声明的微批上限以便流水线供料；大模型或支持微批处理的云端服务放行一批，由后台合并请求。
@@ -34,6 +35,8 @@ interface InFlightEntry {
   promise: Promise<string>;
   waiters: number;
   controller: AbortController;
+  order: RequestOrder;
+  reprioritize?: (priority: RequestPriority, batchOrder?: RequestBatchOrder) => void;
 }
 const inFlight = new Map<string, InFlightEntry>();
 
@@ -118,15 +121,23 @@ export async function translateText(origin: string, _context: string = '', optio
     });
   };
 
+  const newOrder = requestOrder(options.priority ?? 'visible', options.batchOrder);
   const existing = inFlight.get(dedupeKey);
   if (existing) {
     existing.waiters++;
+    if (compareRequestOrder(newOrder, existing.order) < 0) {
+      existing.order = newOrder;
+      existing.reprioritize?.(options.priority ?? 'visible', options.batchOrder);
+    }
+    if (existing.reprioritize) options.onScheduleHandle?.(existing.reprioritize);
     return attachWaiter(existing);
   }
 
   const promptModel = servicesType.isNativeAI(service) && chromeEngineOf(service) === 'prompt';
   const controller = new AbortController();
-  const entry: InFlightEntry = { promise: null as unknown as Promise<string>, waiters: 1, controller };
+  const entry: InFlightEntry = { promise: null as unknown as Promise<string>, waiters: 1, controller, order: newOrder };
+  let currentPriority = options.priority;
+  let currentBatchOrder = options.batchOrder;
 
   // 使用队列处理翻译请求；相同原文和配置快照的并发请求复用同一任务
   entry.promise = enqueueTranslation(async () => {
@@ -140,7 +151,8 @@ export async function translateText(origin: string, _context: string = '', optio
     try {
       if (signal.aborted || config.routeId !== routeId) throw new TranslationCancelledError();
       const response = await browser.runtime.sendMessage({
-        type: 'translate', origin, service, purpose, routeId, requestId, timeout, priority: options.priority, useCache,
+        type: 'translate', origin, service, purpose, routeId, requestId, timeout,
+        priority: currentPriority, batchOrder: currentBatchOrder, useCache,
       } satisfies TranslateRequest) as TranslationResponse;
       if (signal.aborted || (!response.success && response.cancelled)) throw new TranslationCancelledError();
       if (!response.success) throw new Error(response.error);
@@ -150,7 +162,15 @@ export async function translateText(origin: string, _context: string = '', optio
       clearTimeout(slowHint);
       signal.removeEventListener('abort', cancel);
     }
-  }, controller.signal, options.priority).finally(() => {
+  }, controller.signal, options.priority, options.batchOrder, update => {
+    const wrapped = (nextPriority: RequestPriority, nextBatchOrder?: RequestBatchOrder) => {
+      currentPriority = nextPriority;
+      currentBatchOrder = nextBatchOrder;
+      update(nextPriority, nextBatchOrder);
+    };
+    entry.reprioritize = wrapped;
+    options.onScheduleHandle?.(wrapped);
+  }).finally(() => {
     if (inFlight.get(dedupeKey) === entry) inFlight.delete(dedupeKey);
   });
 
@@ -173,6 +193,10 @@ export interface TranslateOptions {
   /** 字幕跟随播放器独立取消。 */
   signal?: AbortSignal;
   priority?: RequestPriority;
+  /** 滚动进入批次与阅读顺序，供队列按最近批次优先调度。 */
+  batchOrder?: RequestBatchOrder;
+  /** 任务仍在排队时回传重排句柄，便于已预取段落滑入视口后提权。 */
+  onScheduleHandle?: (update: (priority: RequestPriority, batchOrder?: RequestBatchOrder) => void) => void;
   /** 超时时间(毫秒) */
   timeout?: number;
   /** 是否使用缓存 */

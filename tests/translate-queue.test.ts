@@ -71,3 +71,64 @@ it('停止整页翻译时释放队列名额，字幕仍可完成，旧页面排�
   expect(started).toBe(false);
   finish();
 });
+
+describe("translateQueue — 滚动批次最近优先与提权", () => {
+  beforeEach(() => {
+    clearTranslationQueue();
+    configureQueue(() => 1);
+  });
+
+  it("最近进入批次优先于旧批次，同批次内 visible 先于 prefetch 并按阅读顺序执行", async () => {
+    let release!: () => void;
+    const gate = enqueueTranslation(() => new Promise<void>(resolve => { release = resolve; }), undefined, 'visible', { batch: 1, index: 0 });
+    const order: string[] = [];
+    const push = (label: string) => async () => { order.push(label); };
+
+    const tasks = [
+      enqueueTranslation(push('b1-v-0'), undefined, 'visible', { batch: 1, index: 1 }),
+      enqueueTranslation(push('b1-p-0'), undefined, 'prefetch', { batch: 1, index: 0 }),
+      enqueueTranslation(push('b2-p-1'), undefined, 'prefetch', { batch: 2, index: 1 }),
+      enqueueTranslation(push('b2-v-1'), undefined, 'visible', { batch: 2, index: 1 }),
+      enqueueTranslation(push('b2-v-0'), undefined, 'visible', { batch: 2, index: 0 }),
+      enqueueTranslation(push('b2-p-0'), undefined, 'prefetch', { batch: 2, index: 0 }),
+      enqueueTranslation(push('current'), undefined, 'current'),
+      enqueueTranslation(push('interactive'), undefined, 'interactive'),
+    ];
+
+    release();
+    await Promise.all([gate, ...tasks]);
+
+    expect(order).toEqual([
+      'interactive',
+      'current',
+      'b2-v-0',
+      'b2-v-1',
+      'b2-p-0',
+      'b2-p-1',
+      'b1-v-0',
+      'b1-p-0',
+    ]);
+  });
+
+  it("排队中的旧批次预取任务可被提权到最新批次 visible 并抢先执行", async () => {
+    let release!: () => void;
+    const gate = enqueueTranslation(() => new Promise<void>(resolve => { release = resolve; }), undefined, 'visible', { batch: 1, index: 0 });
+    const order: string[] = [];
+    const push = (label: string) => async () => { order.push(label); };
+
+    let promote!: (priority: 'visible' | 'prefetch', batchOrder?: { batch: number; index: number }) => void;
+    const oldPrefetch = enqueueTranslation(
+      push('promoted'),
+      undefined,
+      'prefetch',
+      { batch: 1, index: 0 },
+      update => { promote = update; },
+    );
+    const b2Visible = enqueueTranslation(push('b2-v-1'), undefined, 'visible', { batch: 2, index: 1 });
+    promote('visible', { batch: 2, index: 0 });
+
+    release();
+    await Promise.all([gate, oldPrefetch, b2Visible]);
+    expect(order).toEqual(['promoted', 'b2-v-1']);
+  });
+});

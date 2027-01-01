@@ -128,6 +128,93 @@ describe('阅读时的异步回填', () => {
     restoreOriginalContent();
     expect(paragraph().innerHTML).toBe(original);
   });
+
+  it('全文翻译向下多预译一屏，按最近进入批次优先并提权已排队预取段落', async () => {
+    vi.useRealTimers();
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    try {
+      document.body.innerHTML = [
+        '<article>',
+        '<p id="p1">First visible paragraph.</p>',
+        '<p id="p2">Second visible paragraph.</p>',
+        '<p id="p3">First lookahead paragraph.</p>',
+        '<p id="p4">Second lookahead paragraph.</p>',
+        '<p id="p5">Newly entered paragraph.</p>',
+        '</article>',
+      ].join('');
+      const [p1, p2, p3, p4, p5] = Array.from(document.querySelectorAll('p'));
+      const rectOf = (top: number, bottom: number) => ({
+        top, bottom, left: 0, right: 600, width: 600, height: bottom - top, x: 0, y: top, toJSON() { return {}; },
+      });
+      const rects = new Map<Element, ReturnType<typeof rectOf>>([
+        [p1, rectOf(50, 120)],
+        [p2, rectOf(300, 380)],
+        [p3, rectOf(900, 980)],
+        [p4, rectOf(1300, 1380)],
+        [p5, rectOf(1800, 1880)],
+      ]);
+      for (const [el, rect] of rects) {
+        vi.spyOn(el, 'getBoundingClientRect').mockImplementation(() => rects.get(el) ?? rect);
+      }
+
+      let observedOptions: IntersectionObserverInit | undefined;
+      let fire!: (items: Array<{ target: Element; isIntersecting: boolean; boundingClientRect: ReturnType<typeof rectOf> }>) => void;
+      vi.stubGlobal('IntersectionObserver', class {
+        constructor(callback: (entries: object[], io: unknown) => void, options?: IntersectionObserverInit) {
+          observedOptions = options;
+          fire = items => callback(items, this);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      });
+
+      const handles = new Map<string, ReturnType<typeof vi.fn>>();
+      request.mockImplementation((text, _ctx, opts) => {
+        const fn = vi.fn();
+        handles.set(text, fn);
+        opts?.onScheduleHandle?.(fn);
+        return new Promise(() => {});
+      });
+
+      autoTranslateEnglishPage();
+      expect(observedOptions?.rootMargin).toBe('50px 0px 100% 0px');
+
+      // 故意乱序触发首屏与下方一屏预译区
+      fire([
+        { target: p4, isIntersecting: true, boundingClientRect: rects.get(p4)! },
+        { target: p2, isIntersecting: true, boundingClientRect: rects.get(p2)! },
+        { target: p3, isIntersecting: true, boundingClientRect: rects.get(p3)! },
+        { target: p1, isIntersecting: true, boundingClientRect: rects.get(p1)! },
+      ]);
+
+      expect(request.mock.calls.map(([text, , opts]) => [text, opts?.priority, opts?.batchOrder])).toEqual([
+        ['First visible paragraph.', 'visible', { batch: 1, index: 0 }],
+        ['Second visible paragraph.', 'visible', { batch: 1, index: 1 }],
+        ['First lookahead paragraph.', 'prefetch', { batch: 1, index: 0 }],
+        ['Second lookahead paragraph.', 'prefetch', { batch: 1, index: 1 }],
+      ]);
+
+      // 模拟向下滚动：p1/p2 滚出上方视口，p3/p4 进入当前视口，p5 作为新批次进入下方一屏预译区
+      rects.set(p1, rectOf(-600, -520));
+      rects.set(p2, rectOf(-300, -220));
+      rects.set(p3, rectOf(100, 180));
+      rects.set(p4, rectOf(500, 580));
+      rects.set(p5, rectOf(950, 1020));
+      fire([{ target: p5, isIntersecting: true, boundingClientRect: rects.get(p5)! }]);
+
+      // p3、p4 在旧批次仍排队，新批次滚动后应被提权为 batch: 2 visible（按 top 顺序），p5 为 batch: 2 prefetch
+      expect(handles.get('First lookahead paragraph.')).toHaveBeenCalledWith('visible', { batch: 2, index: 0 });
+      expect(handles.get('Second lookahead paragraph.')).toHaveBeenCalledWith('visible', { batch: 2, index: 1 });
+      const lastCall = request.mock.calls[request.mock.calls.length - 1];
+      expect([lastCall[0], lastCall[2]?.priority, lastCall[2]?.batchOrder]).toEqual([
+        'Newly entered paragraph.', 'prefetch', { batch: 2, index: 0 },
+      ]);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    }
+  });
 });
 
 it('输入框翻译跳过密码、验证码、支付和只读字段', () => {

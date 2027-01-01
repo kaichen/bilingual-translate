@@ -22,19 +22,27 @@ import { getXScanRoots, isXDomain, prepareXTranslationTarget, watchXRoute } from
 import { config } from "@/entrypoints/config/config";
 import { TranslationCancelledError } from '@/entrypoints/translate/errors';
 import { translateText, cancelAllTranslations, shouldSkipByLanguage } from '@/entrypoints/translate/translateApi';
+import type { RequestBatchOrder } from '@/entrypoints/utils/messages';
 import { translateWithProtectedUrls } from '../translate/urls';
 import { hasLetter } from '../utils/lang-detect';
 
 let hoverTimer: any; // 鼠标悬停计时器
 let generation = 0; // 还原后忽略上一轮的异步结果
+let scrollBatchSeq = 0; // 视口进入批次号，越大表示最近进入
 let startedAt = -Infinity;
 const singleEdits = new Map<Node, () => void>();
 let isAutoTranslating = false; // 控制是否继续翻译新内容
 let observer: IntersectionObserver | null = null; // 保存观察器实例
 let mutationObserver: MutationObserver | null = null; // 保存 DOM 变化观察器实例
-type Tracked = { target: TranslationTarget; key: string; controller: AbortController };
+type Tracked = {
+    target: TranslationTarget;
+    key: string;
+    controller: AbortController;
+    reprioritize?: (priority: 'visible' | 'prefetch', batchOrder: RequestBatchOrder) => void;
+};
 let observed = new WeakMap<Element, TranslationTarget[]>();
 let tracked = new WeakMap<Element, Map<Node, Tracked>>();
+const pendingScrollHosts = new Set<Element>();
 let stopRouteWatch: (() => void) | undefined;
 const dirtyHosts = new Set<Element>();
 const pendingMutationRoots = new Set<Element>();
@@ -122,6 +130,8 @@ export function restoreOriginalContent() {
     observer = null;
     mutationObserver = null;
     isAutoTranslating = false;
+    scrollBatchSeq = 0;
+    pendingScrollHosts.clear();
     observed = new WeakMap();
     tracked = new WeakMap();
 
@@ -218,6 +228,43 @@ function writeSingle<T>(write: () => T): T {
     finally { mutationObserver?.takeRecords(); }
 }
 
+function viewportHeight(): number {
+    return window.innerHeight || document.documentElement?.clientHeight || 0;
+}
+
+function isZeroRect(rect: { top: number; bottom: number; width: number; height: number }): boolean {
+    return rect.top === 0 && rect.bottom === 0 && rect.width === 0 && rect.height === 0;
+}
+
+function isRectInViewport(rect: { top: number; bottom: number; width: number; height: number }, vh: number): boolean {
+    if (vh <= 0 || isZeroRect(rect)) return true;
+    return rect.bottom > 0 && rect.top < vh;
+}
+
+function compareHostOrder(
+    a: { host: Element; rect: { top: number } },
+    b: { host: Element; rect: { top: number } },
+): number {
+    const topDiff = a.rect.top - b.rect.top;
+    if (Math.abs(topDiff) > 1) return topDiff;
+    const pos = a.host.compareDocumentPosition(b.host);
+    if (pos & Node.DOCUMENT_POSITION_FOLLOWING) return -1;
+    if (pos & Node.DOCUMENT_POSITION_PRECEDING) return 1;
+    return 0;
+}
+
+function prunePendingScrollHost(host: Element) {
+    const entries = tracked.get(host);
+    if (!entries) {
+        pendingScrollHosts.delete(host);
+        return;
+    }
+    for (const entry of entries.values()) {
+        if (entry.reprioritize) return;
+    }
+    pendingScrollHosts.delete(host);
+}
+
 export function autoTranslateEnglishPage() {
     if (isAutoTranslating) return;
     const isX = isXDomain();
@@ -225,18 +272,74 @@ export function autoTranslateEnglishPage() {
     startedAt = performance.now();
     isAutoTranslating = true;
     observer = new IntersectionObserver((entries, io) => {
+        if (!isAutoTranslating || session !== generation) return;
+        const incoming: Array<{ host: Element; targets: TranslationTarget[]; rect: { top: number; bottom: number; width: number; height: number } }> = [];
         for (const entry of entries) {
-            if (!entry.isIntersecting || !isAutoTranslating || session !== generation) continue;
+            if (!entry.isIntersecting) continue;
             const host = entry.target;
             const targets = observed.get(host);
             if (!targets) continue;
             io.unobserve(host);
             observed.delete(host);
             if (!host.isConnected || dirtyHosts.has(host)) continue;
-            const visible = targets.length ? targets : resolveArticleBlock(host);
-            for (const target of visible) void processTranslationTarget(target);
+            const rect = entry.boundingClientRect ?? host.getBoundingClientRect();
+            incoming.push({ host, targets, rect });
         }
-    }, { rootMargin: isX ? '800px' : '50px', threshold: 0.1 });
+        if (!incoming.length) return;
+
+        const vh = viewportHeight();
+        const batch = ++scrollBatchSeq;
+        type ScrollCandidate =
+            | { kind: 'new'; host: Element; targets: TranslationTarget[]; rect: { top: number; bottom: number; width: number; height: number } }
+            | { kind: 'pending'; host: Element; rect: { top: number; bottom: number; width: number; height: number } };
+        const visibleList: ScrollCandidate[] = [];
+        const prefetchList: Array<{ host: Element; targets: TranslationTarget[]; rect: { top: number; bottom: number; width: number; height: number } }> = [];
+
+        for (const item of incoming) {
+            if (isRectInViewport(item.rect, vh)) visibleList.push({ kind: 'new', ...item });
+            else prefetchList.push(item);
+        }
+
+        // 已预取但仍在排队的段落若现已滚入视口，随本批次提权为 visible
+        for (const host of Array.from(pendingScrollHosts)) {
+            if (!host.isConnected || dirtyHosts.has(host)) {
+                pendingScrollHosts.delete(host);
+                continue;
+            }
+            const entriesMap = tracked.get(host);
+            if (!entriesMap) {
+                pendingScrollHosts.delete(host);
+                continue;
+            }
+            const rect = host.getBoundingClientRect();
+            if (!isZeroRect(rect) && rect.bottom > 0 && rect.top < vh) {
+                visibleList.push({ kind: 'pending', host, rect });
+            }
+        }
+
+        visibleList.sort(compareHostOrder);
+        prefetchList.sort(compareHostOrder);
+
+        let visibleIndex = 0;
+        for (const item of visibleList) {
+            if (item.kind === 'pending') {
+                const entriesMap = tracked.get(item.host);
+                if (!entriesMap) continue;
+                for (const entry of entriesMap.values()) {
+                    entry.reprioritize?.('visible', { batch, index: visibleIndex++ });
+                }
+            } else {
+                const targets = item.targets.length ? item.targets : resolveArticleBlock(item.host);
+                for (const target of targets) void processTranslationTarget(target, 'visible', { batch, index: visibleIndex++ });
+            }
+        }
+
+        let prefetchIndex = 0;
+        for (const item of prefetchList) {
+            const targets = item.targets.length ? item.targets : resolveArticleBlock(item.host);
+            for (const target of targets) void processTranslationTarget(target, 'prefetch', { batch, index: prefetchIndex++ });
+        }
+    }, { rootMargin: isX ? '800px 0px 100% 0px' : '50px 0px 100% 0px', threshold: 0.1 });
 
     const scan = () => {
         for (const root of isX ? getXScanRoots() : [document.body]) scheduleTranslationTargetScan(root);
@@ -258,11 +361,15 @@ function scheduleTranslationTargetScan(root: Element) {
     for (const target of targets) if (!isTargetProcessed(target)) observe(target.host, target);
 }
 
-async function processTranslationTarget(target: TranslationTarget) {
+async function processTranslationTarget(
+    target: TranslationTarget,
+    priority: 'visible' | 'prefetch' = 'visible',
+    batchOrder?: RequestBatchOrder,
+) {
     const session = generation;
     const prepared = isXDomain() ? await prepareXTranslationTarget(target) : target;
     if (!prepared || session !== generation || !prepared.anchor.isConnected || isTargetProcessed(prepared)) return;
-    void translateTarget(prepared, 'visible');
+    void translateTarget(prepared, priority, false, batchOrder);
 }
 
 function isTargetProcessed(target: TranslationTarget): boolean {
@@ -277,12 +384,16 @@ function getTargetKeyNode(target: TranslationTarget): Node {
     return target.kind === 'element' ? target.element : target.nodes[0];
 }
 
-function markTargetProcessing(target: TranslationTarget, key: string) {
+function markTargetProcessing(target: TranslationTarget, key: string): Tracked {
     let entries = tracked.get(target.host);
     if (!entries) tracked.set(target.host, entries = new Map());
     const node = getTargetKeyNode(target);
-    entries.get(node)?.controller.abort();
-    const entry = { target, key, controller: new AbortController() };
+    const prev = entries.get(node);
+    if (prev) {
+        prev.reprioritize = undefined;
+        prev.controller.abort();
+    }
+    const entry: Tracked = { target, key, controller: new AbortController() };
     entries.set(node, entry);
     return entry;
 }
@@ -291,9 +402,15 @@ function resetTranslatedTarget(target: TranslationTarget) {
     const node = getTargetKeyNode(target);
     const entries = tracked.get(target.host);
     const entry = entries?.get(node);
+    if (entry) entry.reprioritize = undefined;
     entry?.controller.abort();
     entries?.delete(node);
-    if (!entries?.size) tracked.delete(target.host);
+    if (!entries?.size) {
+        tracked.delete(target.host);
+        pendingScrollHosts.delete(target.host);
+    } else {
+        prunePendingScrollHost(target.host);
+    }
     undoSingle(node);
     if (target.kind === 'element') target.element.removeAttribute('data-bt-single');
     resetTranslationTargetDom(target, entry?.key);
@@ -332,7 +449,12 @@ export function handleTranslation(mouseX: number, mouseY: number, delayTime = 0)
 }
 
 // 点击、悬停、全文和重试共用一个提交点。只在请求仍属于该段原文时回填。
-async function translateTarget(target: TranslationTarget, priority: 'interactive' | 'visible' = 'interactive', forceSingle = false) {
+async function translateTarget(
+    target: TranslationTarget,
+    priority: 'interactive' | 'visible' | 'prefetch' = 'interactive',
+    forceSingle = false,
+    batchOrder?: RequestBatchOrder,
+) {
     const node = target.host as HTMLElement;
     const single = forceSingle || config.display === styles.singleTranslation;
     const segment = captureSegment(target);
@@ -345,6 +467,16 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
     const anchor = target.kind === 'node-group' ? target.anchor : undefined;
     const spinner = insertLoadingSpinner(node, anchor);
     const current = () => session === generation && !signal.aborted && spinner.isConnected && stillCurrent(target, segment);
+    const clearHandle = () => {
+        entry.reprioritize = undefined;
+        prunePendingScrollHost(target.host);
+    };
+    const onScheduleHandle = priority === 'interactive'
+        ? undefined
+        : (update: (nextPriority: 'interactive' | 'current' | 'visible' | 'prefetch', nextBatchOrder?: RequestBatchOrder) => void) => {
+            entry.reprioritize = (nextPriority, nextBatchOrder) => update(nextPriority, nextBatchOrder);
+            pendingScrollHosts.add(target.host);
+        };
     try {
         let started = false;
         const result = await translateWithProtectedUrls(segment.text, async masked => {
@@ -354,7 +486,13 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
                 if (!hasLetter(text)) { output += part; continue; }
                 if (started && !current()) throw new TranslationCancelledError();
                 started = true;
-                const translated = await translateText(text, '', { skipLanguageCheck: true, priority, signal });
+                const translated = await translateText(text, '', {
+                    skipLanguageCheck: true,
+                    priority,
+                    batchOrder,
+                    onScheduleHandle,
+                    signal,
+                });
                 output += part.replace(text, () => translated);
             }
             return output;
@@ -389,6 +527,7 @@ async function translateTarget(target: TranslationTarget, priority: 'interactive
             if (await checkConfig() && session === generation && target.anchor.isConnected) void translateTarget(target, 'interactive', forceSingle);
         }, anchor);
     } finally {
+        clearHandle();
         spinner.remove();
     }
 }

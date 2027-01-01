@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compose, defaults, send } from './pipeline.mjs';
 import { body } from './evidence.mjs';
+import { supported } from './identifiers.mjs';
+import { LANGS } from '../language/search/code.mjs';
 
 const models = {
     latin() { return new Float64Array([10, 1, 1, 0, 0, 0]); },
@@ -54,4 +56,16 @@ test('西里尔长段有字形相似性时用词覆盖约束原文列表，自�
     assert.deepEqual(runner(.08).predict(input).ranges, []);
     assert.deepEqual(runner(.08).predict({...input, sources: []}).ranges, [[0, text.length]]);
     assert.deepEqual(runner(.2).predict(input).ranges, [[0, text.length]]);
+});
+
+test('标识符候选只依赖训练分布，普通单词仍走原模型', () => {
+    const data = new Uint8Array(LANGS.length * 2);
+    data[LANGS.indexOf('de') * 2] = 10;
+    data[LANGS.indexOf('fr') * 2] = 5;
+    const model = compose({...models, codes: supported(data)}, defaults);
+    const predict = (to, sources, text = 'H.264') => model.predict({text, to, sources});
+    assert.deepEqual(predict('fr'), {ranges: [], nn: 0});
+    assert.deepEqual(predict('en', ['de']).ranges, [[0, 5]]);
+    assert.deepEqual(predict('en', ['ru']).ranges, []);
+    assert.deepEqual(predict('fr', [], 'Chapter 4').ranges, [[0, 9]]);
 });

@@ -9,6 +9,7 @@ import { lexicon } from './lexicon.mjs';
 import { classify } from './evidence.mjs';
 import { boundaries } from './boundaries.mjs';
 import { calibrator } from './calibrate.mjs';
+import { identifier, supported } from './identifiers.mjs';
 
 export const defaults = {weight: .6, bias: -.4, support: 1.4, coverage: .45, target: 0, source: 2, compact: true};
 
@@ -20,6 +21,7 @@ export function resources(options) {
         nonLatin: readFileSync(root + 'search/nonlatin-fused.bin'),
         ...(options.compact && {cyrillic: readFileSync(root + 'search/cyr-lexical.bin')}),
         ...(options.route > 0 && {calibration: readFileSync(root + 'calibration.bin')}),
+        ...(options.codes && {identifiers: readFileSync(root + 'identifiers.bin')}),
         vocabulary: readFileSync('.agents/out/language-v2/vocabulary.bin'),
     };
 }
@@ -27,7 +29,8 @@ export function resources(options) {
 export function load(data) {
     return {latin: classifier(data.latin), lookup: lexicon(data.lexicon),
         nonLatin: nonLatin(data.nonLatin), correct: data.cyrillic && cyrillic(data.cyrillic),
-        review: data.calibration && calibrator(data.calibration), profile: vocabulary(data.vocabulary)};
+        review: data.calibration && calibrator(data.calibration), profile: vocabulary(data.vocabulary),
+        codes: data.identifiers && supported(data.identifiers)};
 }
 
 export function send(result, input, options) {
@@ -64,6 +67,13 @@ export function compose(models, options) {
             for (let i = 1; i < cuts.length; i++) {
                 const start = cuts[i - 1], end = cuts[i];
                 const part = text.slice(start, end);
+                if (models.codes && identifier(part)) {
+                    const {sources = [], to} = input;
+                    if (!models.codes.has(to) && (!sources.length || sources.some(l => models.codes.has(l)))) {
+                        ranges.push([start, end]);
+                    }
+                    continue;
+                }
                 let result = infer(part);
                 if (result.length < 60 && result.scores && result.margin < options.route) {
                     result = models.review(part, models, result, options.factor);

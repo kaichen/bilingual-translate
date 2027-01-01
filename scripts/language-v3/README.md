@@ -136,3 +136,9 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 保留已确认的俄语。其余西里尔长段仅在三元组和整词覆盖均有支持时才允许命中俄语原文列表。自动模式照常放行未知语种。相比 `b23c58d`，tied 和 tied-soft 在开放未见语种上均由 55/2,180 降到 37/2,180 次范围外送译，漏译仍为 8/3,940。其余主来源、flat 和 v1 开发集计数不变。
 
 另在相同 33,000 个词的预算下，分别提高领域频率、字形模型与词频冲突、两者的排序权重，并独立重训校准器。tied 在开放界面上分别为 23/36/21、22/36/27 和 24/36/22，同语多送均无下降，不引入额外分支。
+
+## 标识符
+
+`mise exec -- pnpm exec node scripts/language-v3/train-identifiers.mjs` 从三份界面训练数据按语言统计 40 字符以内含大写字母与数字、无小写字母的 ASCII 串。每个语种存一个 16 位计数，另加 `--check` 核对重训结果。只看形态，不保存码值或具体词。462 条中，出现量达到最大值一半的语种有英语和日语。目标语在此集合时保留原文，指定来源时需与集合有交集。总权重 261,840 字节。
+
+`mise exec -- pnpm exec node scripts/language-v3/compare.mjs codes codes-soft --diagnostics`。相对 tied、tied-soft，界面均少 9 次多送、23 次 NN 路由，DOM 均少 4 次多送。其余主来源和固定回归不变。codes-soft 在界面为 24/26/28，DOM 为 11/39/0，两个补充诊断来源分别为 25/39/25 和 251/413/253。局限是同一标识符可以跨语言沿用，训练分布不保证代表新软件。

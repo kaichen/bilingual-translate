@@ -14,16 +14,23 @@ const training = {
     'open/media': 'ccfe611054c8d7b3fbf876d8597dc2f741fc42e81c8f11cca73615c8c21a15aa',
 };
 
-export async function* samples(limit = Infinity) {
+export async function* documents(interfaceOnly = false) {
     for (const [file, digest] of Object.entries(training)) {
+        if (interfaceOnly && file.includes('v1/')) continue;
         const path = resolve(ROOT, file + '.jsonl');
         assert.equal(hash(readFileSync(path)), digest);
         for await (const line of createInterface({input: createReadStream(path)})) {
             const {lang, text} = JSON.parse(line);
-            const k = latin.indexOf(lang);
-            if (k < 0 || text.length > limit || /[^\p{Script=Latin}\P{L}]/u.test(text)) continue;
-            const tokens = words(text);
-            if (tokens.length) yield {k, tokens, file};
+            yield {lang, text, file};
         }
+    }
+}
+
+export async function* samples(limit = Infinity) {
+    for await (const {lang, text, file} of documents()) {
+        const k = latin.indexOf(lang);
+        if (k < 0 || text.length > limit || /[^\p{Script=Latin}\P{L}]/u.test(text)) continue;
+        const tokens = words(text);
+        if (tokens.length) yield {k, tokens, file};
     }
 }

@@ -126,6 +126,27 @@ unsafe extern "C" fn tinytranslate_stream_next(s: *mut Stream) -> *const u8 {
     s.last.as_ptr()
 }
 
+/// 连续推进最多 max_steps 步解码，不触发逐词 detokenize/restore_direction。
+/// 返回 >0 为推进步数，0 为完成，-1 为句柄无效，-2 为异常复读中止。
+#[no_mangle]
+unsafe extern "C" fn tinytranslate_stream_step_n(s: *mut Stream, max_steps: usize) -> i32 {
+    let Some(s) = s.as_mut() else {
+        return -1;
+    };
+    s.session.advance_n(max_steps)
+}
+
+/// 一次性将最终译文写入 s.last 并返回 C 字符串指针（保留至 stream_free）。
+#[no_mangle]
+unsafe extern "C" fn tinytranslate_stream_result(s: *mut Stream) -> *const u8 {
+    let Some(s) = s.as_mut() else {
+        return ptr::null();
+    };
+    s.last = s.session.current_text().into_bytes();
+    s.last.push(0);
+    s.last.as_ptr()
+}
+
 #[no_mangle]
 unsafe extern "C" fn tinytranslate_stream_free(s: Option<Box<Stream>>) {
     drop(s)

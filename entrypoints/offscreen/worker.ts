@@ -36,6 +36,8 @@ export interface TinyTranslateWasmExports {
         ctrlMask: number,
     ): number;
     tinytranslate_stream_next(stream: number): number;
+    tinytranslate_stream_step_n?(stream: number, maxSteps: number): number;
+    tinytranslate_stream_result?(stream: number): number;
     tinytranslate_stream_free(stream: number): void;
 }
 
@@ -316,33 +318,58 @@ export class TinyTranslateWasmRunner {
             let lastYieldAt = performance.now();
             let text = '';
             try {
-                for (;;) {
-                    if (this.cancelledIds.delete(req.id)) {
-                        return { cancelled: true };
-                    }
-                    const ptr = this.exports.tinytranslate_stream_next(stream);
-                    if (this.cancelledIds.delete(req.id)) {
-                        return { cancelled: true };
-                    }
-                    if (!ptr) break;
-                    lastPtr = ptr;
-                    steps++;
-                    if (steps >= 48 && steps % 16 === 0) {
-                        const partial = this.readCString(ptr);
-                        if (partial === lastSample || (repeatingTail(partial) && !repeatingTail(req.text))) {
+                if (typeof this.exports.tinytranslate_stream_step_n === 'function'
+                    && typeof this.exports.tinytranslate_stream_result === 'function') {
+                    for (;;) {
+                        if (this.cancelledIds.delete(req.id)) {
+                            return { cancelled: true };
+                        }
+                        const progressed = this.exports.tinytranslate_stream_step_n(stream, 8);
+                        if (this.cancelledIds.delete(req.id)) {
+                            return { cancelled: true };
+                        }
+                        if (progressed === -2) {
                             throw new Error('TinyTranslate 检测到异常复读，已停止翻译');
                         }
-                        lastSample = partial;
+                        if (progressed <= 0) break;
+                        steps += progressed;
+                        const now = performance.now();
+                        if (now - lastYieldAt >= this.yieldSliceMs) {
+                            await this.yieldTurn();
+                            lastYieldAt = performance.now();
+                        }
                     }
-                    const now = performance.now();
-                    if (now - lastYieldAt >= this.yieldSliceMs) {
-                        await this.yieldTurn();
-                        lastYieldAt = performance.now();
+                    const ptr = this.exports.tinytranslate_stream_result(stream);
+                    text = ptr ? this.readCString(ptr) : '';
+                } else {
+                    for (;;) {
+                        if (this.cancelledIds.delete(req.id)) {
+                            return { cancelled: true };
+                        }
+                        const ptr = this.exports.tinytranslate_stream_next(stream);
+                        if (this.cancelledIds.delete(req.id)) {
+                            return { cancelled: true };
+                        }
+                        if (!ptr) break;
+                        lastPtr = ptr;
+                        steps++;
+                        if (steps >= 48 && steps % 16 === 0) {
+                            const partial = this.readCString(ptr);
+                            if (partial === lastSample || (repeatingTail(partial) && !repeatingTail(req.text))) {
+                                throw new Error('TinyTranslate 检测到异常复读，已停止翻译');
+                            }
+                            lastSample = partial;
+                        }
+                        const now = performance.now();
+                        if (now - lastYieldAt >= this.yieldSliceMs) {
+                            await this.yieldTurn();
+                            lastYieldAt = performance.now();
+                        }
                     }
+                    // 短句仅记指针，自然结束后、释放 stream 之前解码一次，避免每步重复 UTF-8 解码与释放后读取；
+                    // readCString 内部会重新调用 this.mem()，免疫解码期间的 WASM memory grow。
+                    text = lastPtr ? this.readCString(lastPtr) : '';
                 }
-                // 短句仅记指针，自然结束后、释放 stream 之前解码一次，避免每步重复 UTF-8 解码与释放后读取；
-                // readCString 内部会重新调用 this.mem()，免疫解码期间的 WASM memory grow。
-                text = lastPtr ? this.readCString(lastPtr) : '';
             } finally {
                 this.exports.tinytranslate_stream_free(stream);
             }

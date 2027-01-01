@@ -9,6 +9,7 @@ mkdir -p target/core
 git -C "$upstream" archive "$rev" Cargo.toml src LICENSE >target/core.tar
 tar -xf target/core.tar -C target/core
 patch -d target/core -p1 < kernels.patch
+patch -d target/core -p1 < lib.patch
 cp bt_simd.rs target/core/src/
 
 build() {

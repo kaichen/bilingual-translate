@@ -1,67 +1,653 @@
 --- a/src/kernels.rs
 +++ b/src/kernels.rs
-@@ -251,4 +251,6 @@
+@@ -250,6 +250,8 @@
+ #[inline(always)]
  pub fn f32_slice_to_f16(src: &[f32], dst: &mut [u16]) {
      debug_assert_eq!(src.len(), dst.len());
 +    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
 +    if src.len() >= 4 { return wasm_simd::pack(src, dst); }
      #[cfg(target_arch = "aarch64")]
      unsafe {
-@@ -1342,4 +1344,7 @@
-
+         use core::arch::aarch64::*;
+@@ -404,6 +406,19 @@
+     pub i8mm_packed: bool,
+     pub q: SmallI8,
+     pub sa: SmallF32,
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++    pub asum: Vec<i32>,
++}
++
++#[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++#[inline(always)]
++fn build_act_asum(q: &[i8], m: usize, k: usize, g: usize) -> Vec<i32> {
++    let ng = k / g;
++    let mut out = vec![0i32; m * ng];
++    if m > 0 && ng > 0 {
++        unsafe { wasm_simd::compute_group_sums(q.as_ptr(), m, k, ng, g, out.as_mut_ptr()); }
++    }
++    out
+ }
+ 
+ /// Whether `m` rows of width `k` and group `g` should be stored in 2-row interleaved `i8mm` layout
+@@ -928,7 +943,12 @@
+ 
+     fn quantize_impl(a: &[f32], m: usize, k: usize, g: usize, i8mm_packed: bool) -> Self {
+         if m == 0 || k == 0 || g == 0 || g % 16 != 0 || k % g != 0 || a.len() < m.saturating_mul(k) {
+-            return Self { m: 0, k, g: g.max(16), i8mm_packed: false, q: SmallI8::Heap(Vec::new()), sa: SmallF32::Heap(Vec::new()) };
++            return Self {
++                m: 0, k, g: g.max(16), i8mm_packed: false,
++                q: SmallI8::Heap(Vec::new()), sa: SmallF32::Heap(Vec::new()),
++                #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++                asum: Vec::new(),
++            };
+         }
+         let ng = k / g;
+         let mut q = SmallI8::alloc_uninit(m * k);
+@@ -962,7 +982,7 @@
+                         quantize_one_row(&a[r * k..(r + 1) * k], k, g, qr, sar);
+                     }
+                 });
+-                return Self { m, k, g, i8mm_packed: true, q, sa };
++                return Self { m, k, g, i8mm_packed: true, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+             }
+             for p in 0..pairs {
+                 let r0 = p * 2;
+@@ -977,7 +997,7 @@
+                 let sar = unsafe { core::slice::from_raw_parts_mut(sp.add(r * ng), ng) };
+                 quantize_one_row(&a[r * k..(r + 1) * k], k, g, qr, sar);
+             }
+-            return Self { m, k, g, i8mm_packed: true, q, sa };
++            return Self { m, k, g, i8mm_packed: true, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+         }
+ 
+         if m >= 16 && par::threads() > 1 {
+@@ -997,7 +1017,7 @@
+                     quantize_one_row(row, k, g, qr, sar);
+                 }
+             });
+-            return Self { m, k, g, i8mm_packed: false, q, sa };
++            return Self { m, k, g, i8mm_packed: false, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+         }
+ 
+         for r in 0..m {
+@@ -1006,13 +1026,24 @@
+             let sar = unsafe { core::slice::from_raw_parts_mut(sp.add(r * ng), ng) };
+             quantize_one_row(row, k, g, qr, sar);
+         }
+-        Self { m, k, g, i8mm_packed: false, q, sa }
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        let asum = build_act_asum(&q, m, k, g);
++        Self {
++            m, k, g, i8mm_packed: false, q, sa,
++            #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++            asum,
++        }
+     }
+ 
+     /// Fused `rms_norm` + `ActRows::quantize` in ONE L1 pass per row (parallelized across rows for Encoder!).
+     pub fn rms_norm_and_quantize(x: &[f32], weight: &[f32], eps: f32, m: usize, k: usize, g: usize) -> Self {
+         if m == 0 || k == 0 || g == 0 || g > 64 || g % 16 != 0 || k % g != 0 || x.len() < m.saturating_mul(k) || weight.len() != k {
+-            return Self { m: 0, k, g: g.max(16), i8mm_packed: false, q: SmallI8::Heap(Vec::new()), sa: SmallF32::Heap(Vec::new()) };
++            return Self {
++                m: 0, k, g: g.max(16), i8mm_packed: false,
++                q: SmallI8::Heap(Vec::new()), sa: SmallF32::Heap(Vec::new()),
++                #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++                asum: Vec::new(),
++            };
+         }
+         let ng = k / g;
+         let i8mm_packed = use_i8mm_packed(m, k, g);
+@@ -1051,7 +1082,7 @@
+                         rms_norm_and_quantize_row(&x[r * k..(r + 1) * k], weight, eps, g, qr, sar);
+                     }
+                 });
+-                return Self { m, k, g, i8mm_packed: true, q, sa };
++                return Self { m, k, g, i8mm_packed: true, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+             }
+             for p in 0..pairs {
+                 let r0 = p * 2;
+@@ -1070,7 +1101,7 @@
+                 let sar = unsafe { core::slice::from_raw_parts_mut(sp.add(r * ng), ng) };
+                 rms_norm_and_quantize_row(&x[r * k..(r + 1) * k], weight, eps, g, qr, sar);
+             }
+-            return Self { m, k, g, i8mm_packed: true, q, sa };
++            return Self { m, k, g, i8mm_packed: true, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+         }
+ 
+         if m >= 16 && par::threads() > 1 {
+@@ -1089,7 +1120,7 @@
+                     rms_norm_and_quantize_row(&x[r * k..(r + 1) * k], weight, eps, g, qr, sar);
+                 }
+             });
+-            return Self { m, k, g, i8mm_packed: false, q, sa };
++            return Self { m, k, g, i8mm_packed: false, q, sa, #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))] asum: Vec::new() };
+         }
+ 
+         for r in 0..m {
+@@ -1097,7 +1128,13 @@
+             let sar = unsafe { core::slice::from_raw_parts_mut(sp.add(r * ng), ng) };
+             rms_norm_and_quantize_row(&x[r * k..(r + 1) * k], weight, eps, g, qr, sar);
+         }
+-        Self { m, k, g, i8mm_packed: false, q, sa }
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        let asum = build_act_asum(&q, m, k, g);
++        Self {
++            m, k, g, i8mm_packed: false, q, sa,
++            #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++            asum,
++        }
+     }
+ 
+     pub fn release(self) {
+@@ -1264,6 +1301,13 @@
+     pub w: Vec<u8>,
+     /// `np * (k / group) * 8` raw IEEE-754 FP16 scales (`2 bytes` each — halves scale RAM & bandwidth!).
+     pub s: Vec<u16>,
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    pub s_f32: Vec<f32>,
++}
++
++#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++fn expand_scales_f32(s: &[u16], mul: f32) -> Vec<f32> {
++    s.iter().map(|&h| f16_to_f32(h) * mul).collect()
+ }
+ 
+ const Q3_NIB: [u8; 8] = [
+@@ -1341,6 +1385,9 @@
+ }
+ 
  impl Quant4 {
 +    // relaxed dot 使用无符号权重。打包时一次翻转两个半字节的符号位。
 +    const BIAS: u8 = if cfg!(all(target_arch = "wasm32", target_feature = "relaxed-simd")) { 0x88 } else { 0 };
 +
      #[inline(always)]
      fn place(o: usize, kk: usize) -> (usize, bool) {
-@@ -1444,4 +1449,5 @@
+         ((kk / 8) * 32 + (o / 4) * 16 + (o % 4) * 4 + (kk % 4), (kk / 4) % 2 == 1)
+@@ -1443,7 +1490,14 @@
+             return Ok(Self { n, k, group, scale_mul: 1.0 / 16.0, i8mm_layout, w, s });
          }
          pack_range(0, &mut w, &mut s);
+-        Ok(Self { n, k, group, scale_mul: 1.0 / 16.0, i8mm_layout, w, s })
 +        for b in &mut w { *b ^= Self::BIAS; }
-         Ok(Self { n, k, group, scale_mul: 1.0 / 16.0, i8mm_layout, w, s })
++        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        let s_f32 = expand_scales_f32(&s, if cfg!(target_feature = "relaxed-simd") { 1.0 } else { 1.0 / 16.0 });
++        Ok(Self {
++            n, k, group, scale_mul: 1.0 / 16.0, i8mm_layout, w, s,
++            #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++            s_f32,
++        })
      }
-@@ -1542,4 +1548,5 @@
+ 
+     /// Sequential panel-by-panel Q3 bitplane -> exact signed 4-bit repacking!
+@@ -1541,7 +1595,14 @@
+             return Ok(Self { n, k, group, scale_mul: 1.0 / 32.0, i8mm_layout, w, s });
          }
          pack_range(0, &mut w, &mut s);
+-        Ok(Self { n, k, group, scale_mul: 1.0 / 32.0, i8mm_layout, w, s })
 +        for b in &mut w { *b ^= Self::BIAS; }
-         Ok(Self { n, k, group, scale_mul: 1.0 / 32.0, i8mm_layout, w, s })
++        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        let s_f32 = expand_scales_f32(&s, if cfg!(target_feature = "relaxed-simd") { 0.5 } else { 1.0 / 32.0 });
++        Ok(Self {
++            n, k, group, scale_mul: 1.0 / 32.0, i8mm_layout, w, s,
++            #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++            s_f32,
++        })
      }
-@@ -1565,5 +1572,5 @@
+ 
+     /// Look up one row `j` directly from packed `Quant4` panels (zero duplicate embedding RAM!).
+@@ -1564,7 +1625,7 @@
+                 while kk < k0 + self.group {
                      let base = (kk / 16) * 64 + o_off;
                      for l in 0..8 {
 -                        let b = wp[base + l];
 +                        let b = wp[base + l] ^ Self::BIAS;
                          out[kk + l] = (((b << 4) as i8) as f32) * sc;
                          out[kk + 8 + l] = (((b & 0xF0) as i8) as f32) * sc;
-@@ -1579,5 +1586,5 @@
+                     }
+@@ -1578,7 +1639,7 @@
+             let k0 = c * self.group;
              for kk in k0..k0 + self.group {
                  let (bi, hi) = Self::place(o, kk);
 -                let b = wp[bi];
 +                let b = wp[bi] ^ Self::BIAS;
                  let v = (if hi { b & 0xF0 } else { b << 4 }) as i8; // signed * 16
                  out[kk] = (v as f32) * sc;
-@@ -1633,5 +1640,5 @@
+             }
+@@ -1632,7 +1693,7 @@
+                                 let p0 = base + half * 16 + sub * 4;
                                  let mut s0 = 0.0f32;
                                  for l in 0..4 {
 -                                    let b = wp[p0 + l];
 +                                    let b = wp[p0 + l] ^ Self::BIAS;
                                      let lo = ((b << 4) as i8) as f32;
                                      let hi = ((b & 0xF0) as i8) as f32;
-@@ -2162,5 +2169,5 @@
+                                     s0 += lo * ar[kk + l] + hi * ar[kk + 4 + l];
+@@ -1795,7 +1856,37 @@
+                 self.lm_head_chunk_range(&act.q, &act.sa, m, c0, c1, k_top, out_all);
+             });
+         } else {
+-            self.lm_head_chunk_range(&act.q, &act.sa, m, 0, n_chunks, k_top, stats);
++            #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            let n = self.n;
++            let np = n.div_ceil(8);
++            let k_clamped = k_top.min(LM_MAX_TOP_K);
++            let mut stack_buf = [0.0f32; 4 * LM_CHUNK_NP * 8];
++            let mut heap_buf: Vec<f32> = Vec::new();
++            let buf: &mut [f32] = if m <= 4 {
++                &mut stack_buf[..m * LM_CHUNK_NP * 8]
++            } else {
++                heap_buf.resize(m * LM_CHUNK_NP * 8, 0.0);
++                &mut heap_buf
++            };
++            for ci in 0..n_chunks {
++                let jp0 = ci * LM_CHUNK_NP;
++                let jp1 = (jp0 + LM_CHUNK_NP).min(np);
++                let j0 = jp0 * 8;
++                let w_cols = (jp1 - jp0) * 8;
++                let valid_cols = w_cols.min(n - j0);
++                self.block_int_with_asum(&act.q, &act.sa, Some(&act.asum), m, jp0, jp1, &mut buf[..m * w_cols], j0, w_cols);
++                for r in 0..m {
++                    let row = &buf[r * w_cols..r * w_cols + valid_cols];
++                    let mut top = [(f32::NEG_INFINITY, 0u32); LM_MAX_TOP_K];
++                    let (mx, sum_exp, top_len) = lse_and_topk_chunk_inline(row, j0, j0 == 0, k_clamped, &mut top);
++                    stats[ci * m + r] = LmChunkStat { mx, sum_exp, top_len: top_len as u8, top };
++                }
++            }
++            return lm_head_merge_stats(stats, m, n_chunks, k_top);
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++        self.lm_head_chunk_range(&act.q, &act.sa, m, 0, n_chunks, k_top, stats);
+         }
+ 
+         lm_head_merge_stats(stats, m, n_chunks, k_top)
+@@ -1807,6 +1898,18 @@
+         debug_assert_eq!(act.m, 1);
+         debug_assert_eq!(act.k, k);
+         debug_assert_eq!(act.g, g);
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            return unsafe {
++                wasm_simd::lm_head_argmax_4p_relaxed(
++                    act.q.as_ptr(), act.sa.as_ptr(), act.asum.as_ptr(),
++                    self.w.as_ptr(), self.s_f32.as_ptr(),
++                    n, k, k / g, g,
++                )
++            };
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++        {
+         let n_chunks = self.lm_n_chunks();
+         let work = n * k;
+         let eff = par::active_threads(work).min(n_chunks);
+@@ -1846,6 +1949,7 @@
+             }
+         }
+         best_i
++        }
+     }
+ 
+     pub fn gemm_act(&self, act: &ActRows, out: &mut [f32]) {
+@@ -1870,11 +1974,93 @@
+             });
+             return;
+         }
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            self.block_int_with_asum(&act.q, &act.sa, Some(&act.asum), m, 0, np, out, 0, n);
++            return;
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
+         self.block_int(&act.q, &act.sa, m, 0, np, out, 0, n);
+     }
+ 
+     #[inline(never)]
+     fn block_int(&self, q: &[i8], sa: &[f32], rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            self.block_int_with_asum(q, sa, None, rows, jp0, jp1, out, c0, stride);
++            return;
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++        self.block_int_inner(q, sa, rows, jp0, jp1, out, c0, stride);
++    }
++
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++    #[inline(never)]
++    fn block_int_with_asum(&self, q: &[i8], sa: &[f32], asum_opt: Option<&[i32]>, rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
++        let (n, k, g) = (self.n, self.k, self.group);
++        let ng = k / g;
++        let pb = k * 4;
++        let sb = ng * 8;
++        let mut asum_stack = [0i32; 512];
++        let mut asum_heap: Vec<i32> = Vec::new();
++        let asum_p: *const i32 = match asum_opt {
++            Some(a) => a.as_ptr(),
++            None => {
++                let need = rows * ng;
++                let dst: &mut [i32] = if need <= asum_stack.len() {
++                    &mut asum_stack[..need]
++                } else {
++                    asum_heap.resize(need, 0);
++                    &mut asum_heap
++                };
++                unsafe { wasm_simd::compute_group_sums(q.as_ptr(), rows, k, ng, g, dst.as_mut_ptr()); }
++                dst.as_ptr()
++            }
++        };
++        let mut jp = jp0;
++        while jp + 2 <= jp1 && (jp + 2) * 8 <= n {
++            let j0 = jp * 8;
++            unsafe {
++                wasm_simd::panel4_2p_relaxed(
++                    q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                    self.w.as_ptr().add(jp * pb), self.w.as_ptr().add((jp + 1) * pb),
++                    self.s_f32.as_ptr().add(jp * sb), self.s_f32.as_ptr().add((jp + 1) * sb),
++                    k, ng, g, out.as_mut_ptr().add(j0 - c0), stride,
++                );
++            }
++            jp += 2;
++        }
++        while jp < jp1 {
++            let j0 = jp * 8;
++            let cols = 8.min(n - j0);
++            if cols == 8 {
++                unsafe {
++                    wasm_simd::panel4_f32_relaxed(
++                        q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                        self.w.as_ptr().add(jp * pb), self.s_f32.as_ptr().add(jp * sb),
++                        k, ng, g, out.as_mut_ptr().add(j0 - c0), stride,
++                    );
++                }
++            } else {
++                let mut part = vec![0.0f32; rows * 8];
++                unsafe {
++                    wasm_simd::panel4_f32_relaxed(
++                        q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                        self.w.as_ptr().add(jp * pb), self.s_f32.as_ptr().add(jp * sb),
++                        k, ng, g, part.as_mut_ptr(), 8,
++                    );
++                }
++                for r in 0..rows {
++                    out[r * stride + j0 - c0..r * stride + j0 - c0 + cols].copy_from_slice(&part[r * 8..r * 8 + cols]);
++                }
++            }
++            jp += 1;
++        }
++    }
++
++    #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++    #[inline(never)]
++    fn block_int_inner(&self, q: &[i8], sa: &[f32], rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
+         let (n, k, g) = (self.n, self.k, self.group);
+         let ng = k / g;
+         let pb = k * 4;
+@@ -2161,7 +2347,7 @@
+                                 let p0 = base + half * 16 + sub * 4;
                                  let mut s0 = 0i32;
                                  for l in 0..4 {
 -                                    let b = w[p0 + l];
 +                                    let b = w[p0 + l] ^ Self::BIAS;
                                      let lo = (b << 4) as i8;
                                      let hi = (b & 0xF0) as i8;
-@@ -6801,4 +6808,5 @@
+                                     s0 += (lo as i32) * (qr[kk + l] as i32) + (hi as i32) * (qr[kk + 4 + l] as i32);
+@@ -2209,6 +2395,8 @@
+     pub w: Vec<u8>,
+     /// `np * (k / group) * 8` raw IEEE-754 FP16 scales (`2 bytes` each).
+     pub s: Vec<u16>,
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    pub s_f32: Vec<f32>,
+ }
+ 
+ impl Quant2Lut {
+@@ -2371,6 +2559,10 @@
+             u7_off,
+             #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
+             u7_smul,
++            #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++            s_f32: expand_scales_f32(&s, u7_smul),
++            #[cfg(all(target_arch = "wasm32", target_feature = "simd128", not(target_feature = "relaxed-simd")))]
++            s_f32: expand_scales_f32(&s, scale_mul),
+             w,
+             s,
+         })
+@@ -2497,11 +2689,96 @@
+             });
+             return;
+         }
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            self.block_int_with_asum(&act.q, &act.sa, Some(&act.asum), m, 0, np, out, 0, n);
++            return;
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
+         self.block_int(&act.q, &act.sa, m, 0, np, out, 0, n);
+     }
+ 
+     #[inline(never)]
+     fn block_int(&self, q: &[i8], sa: &[f32], rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            self.block_int_with_asum(q, sa, None, rows, jp0, jp1, out, c0, stride);
++            return;
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++        self.block_int_inner(q, sa, rows, jp0, jp1, out, c0, stride);
++    }
++
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++    #[inline(never)]
++    fn block_int_with_asum(&self, q: &[i8], sa: &[f32], asum_opt: Option<&[i32]>, rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
++        let (n, k, g) = (self.n, self.k, self.group);
++        let ng = k / g;
++        let pb = k * 2;
++        let sb = ng * 8;
++        let mut asum_stack = [0i32; 512];
++        let mut asum_heap: Vec<i32> = Vec::new();
++        let asum_p: *const i32 = match asum_opt {
++            Some(a) => a.as_ptr(),
++            None => {
++                let need = rows * ng;
++                let dst: &mut [i32] = if need <= asum_stack.len() {
++                    &mut asum_stack[..need]
++                } else {
++                    asum_heap.resize(need, 0);
++                    &mut asum_heap
++                };
++                unsafe { wasm_simd::compute_group_sums(q.as_ptr(), rows, k, ng, g, dst.as_mut_ptr()); }
++                dst.as_ptr()
++            }
++        };
++        let mut jp = jp0;
++        while jp + 2 <= jp1 && (jp + 2) * 8 <= n {
++            let j0 = jp * 8;
++            unsafe {
++                wasm_simd::panel2_2p_relaxed(
++                    q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                    self.w.as_ptr().add(jp * pb), self.w.as_ptr().add((jp + 1) * pb),
++                    self.s_f32.as_ptr().add(jp * sb), self.s_f32.as_ptr().add((jp + 1) * sb),
++                    &self.lut_u7, &self.lut_u7_hi, self.u7_off,
++                    k, ng, g, out.as_mut_ptr().add(j0 - c0), stride,
++                );
++            }
++            jp += 2;
++        }
++        while jp < jp1 {
++            let j0 = jp * 8;
++            let cols = 8.min(n - j0);
++            if cols == 8 {
++                unsafe {
++                    wasm_simd::panel2_f32_relaxed(
++                        q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                        self.w.as_ptr().add(jp * pb), self.s_f32.as_ptr().add(jp * sb),
++                        &self.lut_u7, &self.lut_u7_hi, self.u7_off,
++                        k, ng, g, out.as_mut_ptr().add(j0 - c0), stride,
++                    );
++                }
++            } else {
++                let mut part = vec![0.0f32; rows * 8];
++                unsafe {
++                    wasm_simd::panel2_f32_relaxed(
++                        q.as_ptr(), sa.as_ptr(), asum_p, rows,
++                        self.w.as_ptr().add(jp * pb), self.s_f32.as_ptr().add(jp * sb),
++                        &self.lut_u7, &self.lut_u7_hi, self.u7_off,
++                        k, ng, g, part.as_mut_ptr(), 8,
++                    );
++                }
++                for r in 0..rows {
++                    out[r * stride + j0 - c0..r * stride + j0 - c0 + cols].copy_from_slice(&part[r * 8..r * 8 + cols]);
++                }
++            }
++            jp += 1;
++        }
++    }
++
++    #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
++    #[inline(never)]
++    fn block_int_inner(&self, q: &[i8], sa: &[f32], rows: usize, jp0: usize, jp1: usize, out: &mut [f32], c0: usize, stride: usize) {
+         let (n, k, g) = (self.n, self.k, self.group);
+         let ng = k / g;
+         let pb = k * 2;
+@@ -3010,6 +3287,8 @@
+     pub n: usize,
+     pub k: usize,
+     pub w: Vec<u16>, // n x k row-major IEEE-754 f16
++    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++    pub w_f32: Vec<f32>,
+ }
+ 
+ impl DenseF16 {
+@@ -3023,7 +3302,13 @@
+         for ch in raw.chunks_exact(2) {
+             w.push(u16::from_le_bytes([ch[0], ch[1]]));
+         }
+-        Ok(Self { n, k, w })
++        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        let w_f32 = w.iter().map(|&h| f16_to_f32(h)).collect();
++        Ok(Self {
++            n, k, w,
++            #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++            w_f32,
++        })
+     }
+ 
+     pub fn from_f32_raw(n: usize, k: usize, raw: &[u8]) -> Result<Self, String> {
+@@ -3036,7 +3321,13 @@
+         for ch in raw.chunks_exact(4) {
+             w.push(f32_to_f16(f32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]])));
+         }
+-        Ok(Self { n, k, w })
++        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        let w_f32 = w.iter().map(|&h| f16_to_f32(h)).collect();
++        Ok(Self {
++            n, k, w,
++            #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++            w_f32,
++        })
+     }
+ 
+     /// Compute output columns `j0..j1` from pre-converted FP16 activations `a_f16` (`m x k`) with zero barrier!
+@@ -3114,6 +3405,13 @@
+     pub fn gemm(&self, a: &[f32], m: usize, out: &mut [f32]) {
+         let (n, k) = (self.n, self.k);
+         debug_assert!(a.len() >= m * k && out.len() >= m * n);
++        #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
++        {
++            unsafe { wasm_simd::dense_f32_gemm(a.as_ptr(), self.w_f32.as_ptr(), m, n, k, out.as_mut_ptr()); }
++            return;
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
++        {
+ 
+         #[cfg(target_arch = "aarch64")]
+         if has_fhm() && k % 8 == 0 && k > 0 {
+@@ -3188,6 +3486,7 @@
+             }
+         }
+         run_cols_f32(0, n, out);
++        }
+     }
+ }
+ 
+@@ -3764,12 +4063,67 @@
+     } else {
+         let q_slice = unsafe { core::slice::from_raw_parts_mut(qp_raw, m * n) };
+         let sa_slice = unsafe { core::slice::from_raw_parts_mut(sp_raw, m * ng_down) };
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        {
++            let panels_per_grp = g_down / 8;
++            let ng_in = act.k / act.g;
++            const R_TILE: usize = 16;
++            let mut g_buf = [0.0f32; R_TILE * 64];
++            let mut u_buf = [0.0f32; R_TILE * 64];
++            for c in 0..ng_down {
++                let jp0 = c * panels_per_grp;
++                let jp1 = jp0 + panels_per_grp;
++                let c0 = c * g_down;
++                let mut r0 = 0usize;
++                while r0 < m {
++                    let rc = (m - r0).min(R_TILE);
++                    let q_in = &act.q[r0 * act.k..(r0 + rc) * act.k];
++                    let sa_in = &act.sa[r0 * ng_in..(r0 + rc) * ng_in];
++                    let a_in = &act.asum[r0 * ng_in..(r0 + rc) * ng_in];
++                    let len = rc * g_down;
++                    match (w_gate, w_up) {
++                        (LinearMat::Q2Lut(qg), LinearMat::Q2Lut(qu)) => {
++                            qg.block_int_with_asum(q_in, sa_in, Some(a_in), rc, jp0, jp1, &mut g_buf[..len], c0, g_down);
++                            qu.block_int_with_asum(q_in, sa_in, Some(a_in), rc, jp0, jp1, &mut u_buf[..len], c0, g_down);
++                        }
++                        (LinearMat::Q4(qg), LinearMat::Q4(qu)) => {
++                            qg.block_int_with_asum(q_in, sa_in, Some(a_in), rc, jp0, jp1, &mut g_buf[..len], c0, g_down);
++                            qu.block_int_with_asum(q_in, sa_in, Some(a_in), rc, jp0, jp1, &mut u_buf[..len], c0, g_down);
++                        }
++                        _ => return None,
++                    }
++                    for lr in 0..rc {
++                        let g_row = &mut g_buf[lr * g_down..(lr + 1) * g_down];
++                        let u_row = &u_buf[lr * g_down..(lr + 1) * g_down];
++                        let amax = silu_mul_absmax_inplace(g_row, u_row);
++                        let r = r0 + lr;
++                        let dst_q = &mut q_slice[r * n + c0..r * n + c0 + g_down];
++                        if amax == 0.0 {
++                            sa_slice[r * ng_down + c] = 0.0;
++                            dst_q.fill(0);
++                        } else {
++                            let inv = 127.0 / amax;
++                            sa_slice[r * ng_down + c] = amax / 127.0;
++                            quant8(g_row, inv, dst_q);
++                        }
++                    }
++                    r0 += rc;
++                }
++            }
++        }
++        #[cfg(not(all(target_arch = "wasm32", target_feature = "relaxed-simd")))]
+         gemm_swiglu_quantize_group_range(
+             w_gate, w_up, &act.q, &act.sa, m, act.k, act.g, g_down, 0, ng_down, q_slice, sa_slice,
+         );
+     }
+ 
+-    Some(ActRows { m, k: n, g: g_down, i8mm_packed: use_i8mm_packed(m, n, g_down), q: q_out, sa: sa_out })
++    #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++    let asum = build_act_asum(&q_out, m, n, g_down);
++    Some(ActRows {
++        m, k: n, g: g_down, i8mm_packed: use_i8mm_packed(m, n, g_down), q: q_out, sa: sa_out,
++        #[cfg(all(target_arch = "wasm32", target_feature = "relaxed-simd"))]
++        asum,
++    })
+ }
+ 
+ /// Fused parallel SwiGLU `gate_out = silu(W_gate @ act) * (W_up @ act)` in ONE single lock-free barrier.
+@@ -6800,6 +7154,7 @@
+ 
  #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
  mod wasm_simd {
 +    include!("bt_simd.rs");
      use core::arch::wasm32::*;
-
-@@ -6850,13 +6858,8 @@
+ 
+     #[inline(always)]
+@@ -6849,15 +7204,10 @@
+     unsafe fn f16x4_to_f32x4(p: *const u16) -> v128 {
          let h = v128_load64_zero(p as *const u64);
          let u = u32x4_extend_low_u16x8(h);
 +        // 指数偏差相差 112。用一次精确的二次幂缩放，同时处理正规数和次正规数。
@@ -77,14 +663,18 @@
 +        let mag = u32x4_shl(v128_and(u, u32x4_splat(0x7fff)), 13);
 +        v128_or(sign, f32x4_mul(mag, f32x4_splat(f32::from_bits((127 + 112) << 23))))
      }
-
-@@ -6907,5 +6910,4 @@
+ 
+     #[cfg(target_feature = "relaxed-simd")]
+@@ -6906,7 +7256,6 @@
+         stride: usize,
      ) {
          let m0f = i8x16_splat(0x0F);
 -        let m08 = i8x16_splat(8);
          let smul_w = smul * 16.0;
          let mut r = 0usize;
-@@ -6928,6 +6930,6 @@
+         while r + 4 <= rows {
+@@ -6927,8 +7276,8 @@
+                 while kk < kend {
                      let wp = w.add(kk * 4);
                      let v0 = v128_load(wp as *const v128);
 -                    let w0l = v128_xor(v128_and(v0, m0f), m08);
@@ -93,8 +683,10 @@
 +                    let w0h = u8x16_shr(v0, 4);
                      let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
                      let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
-@@ -6944,6 +6946,6 @@
-
+                     d00 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, w0h, i32x4_relaxed_dot_i8x16_i7x16_add(a0l, w0l, d00));
+@@ -6943,8 +7292,8 @@
+                     d30 = i32x4_relaxed_dot_i8x16_i7x16_add(a3h, w0h, i32x4_relaxed_dot_i8x16_i7x16_add(a3l, w0l, d30));
+ 
                      let vec1 = v128_load(wp.add(16) as *const v128);
 -                    let w1l = v128_xor(v128_and(vec1, m0f), m08);
 -                    let w1h = v128_xor(u8x16_shr(vec1, 4), m08);
@@ -102,7 +694,9 @@
 +                    let w1h = u8x16_shr(vec1, 4);
                      d01 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, w1h, i32x4_relaxed_dot_i8x16_i7x16_add(a0l, w1l, d01));
                      d11 = i32x4_relaxed_dot_i8x16_i7x16_add(a1h, w1h, i32x4_relaxed_dot_i8x16_i7x16_add(a1l, w1l, d11));
-@@ -6996,8 +6998,8 @@
+                     d21 = i32x4_relaxed_dot_i8x16_i7x16_add(a2h, w1h, i32x4_relaxed_dot_i8x16_i7x16_add(a2l, w1l, d21));
+@@ -6995,10 +7344,10 @@
+                     let wp = w.add(kk * 4);
                      let v0 = v128_load(wp as *const v128);
                      let vec1 = v128_load(wp.add(16) as *const v128);
 -                    let w0l = v128_xor(v128_and(v0, m0f), m08);
@@ -115,7 +709,9 @@
 +                    let w1h = u8x16_shr(vec1, 4);
                      let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
                      let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
-@@ -7042,6 +7044,6 @@
+                     d00 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, w0h, i32x4_relaxed_dot_i8x16_i7x16_add(a0l, w0l, d00));
+@@ -7041,8 +7390,8 @@
+                     let vec1 = v128_load(wp.add(16) as *const v128);
                      let a0l = v128_load32_splat(qp0.add(kk) as *const u32);
                      let a0h = v128_load32_splat(qp0.add(kk + 4) as *const u32);
 -                    d00 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, v128_xor(u8x16_shr(v0, 4), m08), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_xor(v128_and(v0, m0f), m08), d00));
@@ -124,7 +720,9 @@
 +                    d01 = i32x4_relaxed_dot_i8x16_i7x16_add(a0h, u8x16_shr(vec1, 4), i32x4_relaxed_dot_i8x16_i7x16_add(a0l, v128_and(vec1, m0f), d01));
                      kk += 8;
                  }
-@@ -8372,4 +8374,8 @@
+                 let sw0 = f16x4_to_f32x4(sw.add(c * 8));
+@@ -8371,6 +8720,10 @@
+     k_f16: &[u16], v_f16: &[u16], len: usize, hd: usize, scale: f32,
      o0: &mut [f32], o1: &mut [f32],
  ) {
 +    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -133,7 +731,9 @@
 +    }
      #[cfg(target_arch = "aarch64")]
      if hd == 64 && has_fhm() {
-@@ -8423,4 +8429,8 @@
+         let mut stack_s = [0.0f32; 1024];
+@@ -8422,6 +8775,10 @@
+     k_f16: &[u16], v_f16: &[u16], len: usize, hd: usize, scale: f32,
      o0: &mut [f32], o1: &mut [f32], o2: &mut [f32], o3: &mut [f32],
  ) {
 +    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -142,7 +742,9 @@
 +    }
      #[cfg(target_arch = "aarch64")]
      if hd == 64 && has_fhm() {
-@@ -9085,4 +9095,8 @@
+         let mut stack_s = [0.0f32; 2048];
+@@ -9084,6 +9441,10 @@
+     let d2 = n / 2;
      let ss = dot_f32(head, head);
      let inv = 1.0f32 / (ss / (n as f32) + eps).sqrt();
 +    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -151,7 +753,9 @@
 +    }
      #[cfg(target_arch = "aarch64")]
      unsafe {
-@@ -9143,4 +9157,8 @@
+         use core::arch::aarch64::*;
+@@ -9142,6 +9503,10 @@
+     } else {
          1.0f32
      };
 +    #[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
@@ -160,3 +764,4 @@
 +    }
      #[cfg(target_arch = "aarch64")]
      unsafe {
+         use core::arch::aarch64::*;

@@ -1,0 +1,115 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -673,6 +673,112 @@
+     pub fn token_count(&self) -> usize {
+         self.total_tokens
+     }
++
++    fn repeating_ids_tail(ids: &[u32]) -> bool {
++        if ids.len() < 40 {
++            return false;
++        }
++        let max_w = 24.min(ids.len() / 6);
++        for w in 1..=max_w {
++            let count = 6.max(32usize.div_ceil(w));
++            let need = w * count;
++            if ids.len() < need {
++                continue;
++            }
++            let tail = &ids[ids.len() - need..];
++            let unit = &tail[need - w..];
++            if tail.chunks_exact(w).all(|ch| ch == unit) {
++                return true;
++            }
++        }
++        false
++    }
++
++    /// 连续推进最多 `max_steps` 步解码，中间步绝不执行全量 `tokenizer.decode` 与实体还原。
++    /// 返回 `>0` 为本批推进步数，`0` 为已结束，`-2` 为检测到异常复读中止。
++    pub fn advance_n(&mut self, max_steps: usize) -> i32 {
++        if self.done {
++            return 0;
++        }
++        let mut ran_steps = 0i32;
++        while ran_steps < (max_steps as i32) {
++            if self.done {
++                return 0;
++            }
++            match &mut self.state {
++                StreamState::None => {
++                    self.done = true;
++                    return 0;
++                }
++                StreamState::Greedy(ds) => {
++                    let hit_cap = self.out_ids.len() >= self.chunk_max_tokens;
++                    let next = if hit_cap {
++                        EOS_ID
++                    } else {
++                        let cur_tok = self.cur_tok;
++                        let tr = self.tr;
++                        #[cfg(any(feature = "std", target_os = "android", target_os = "linux"))]
++                        let r = par::enter(tr.exec.as_ref(), || tr.dec.decode_step(&tr.core, ds, cur_tok));
++                        #[cfg(not(any(feature = "std", target_os = "android", target_os = "linux")))]
++                        let r = tr.dec.decode_step(&tr.core, ds, cur_tok);
++                        r
++                    };
++                    if next == EOS_ID {
++                        let toks = core::mem::take(&mut self.out_ids);
++                        self.finish_chunk(&toks);
++                        if self.done {
++                            return 0;
++                        }
++                        return ran_steps.max(1);
++                    }
++                    self.out_ids.push(next);
++                    self.cur_tok = next;
++                    self.total_tokens += 1;
++                    ran_steps += 1;
++                    if self.total_tokens >= 48 && self.total_tokens % 16 == 0 && Self::repeating_ids_tail(&self.out_ids) {
++                        self.done = true;
++                        self.state = StreamState::None;
++                        return -2;
++                    }
++                }
++                StreamState::Beam(bs) => {
++                    let tr = self.tr;
++                    #[cfg(any(feature = "std", target_os = "android", target_os = "linux"))]
++                    let ran = par::enter(tr.exec.as_ref(), || tr.dec.beam_step(&tr.core, bs));
++                    #[cfg(not(any(feature = "std", target_os = "android", target_os = "linux")))]
++                    let ran = tr.dec.beam_step(&tr.core, bs);
++                    if !ran || bs.is_done() {
++                        let final_toks = bs.best_tokens().to_vec();
++                        self.finish_chunk(&final_toks);
++                        if self.done {
++                            return 0;
++                        }
++                        return ran_steps.max(1);
++                    }
++                    self.total_tokens += 1;
++                    ran_steps += 1;
++                    if self.total_tokens >= 48 && self.total_tokens % 16 == 0 && Self::repeating_ids_tail(bs.best_tokens()) {
++                        self.done = true;
++                        self.state = StreamState::None;
++                        return -2;
++                    }
++                }
++            }
++        }
++        ran_steps
++    }
++
++    /// 一次性读取最终译文（EOS 后直接返回 `self.prefix`，零重复 decode）。
++    pub fn current_text(&self) -> String {
++        if self.done {
++            return self.prefix.clone();
++        }
++        match &self.state {
++            StreamState::None => self.prefix.clone(),
++            StreamState::Greedy(_) => self.format_tokens(&self.out_ids),
++            StreamState::Beam(bs) => self.format_tokens(bs.best_tokens()),
++        }
++    }
+ }
+ 
+ #[cfg(test)]

@@ -416,11 +416,19 @@ if (isDedicatedWorker) {
                 runner = new TinyTranslateWasmRunner(wasm);
                 post({ type: 'ready', variant: 'mt-relaxed' });
             } else if (msg.type === 'init') {
-                const picked = await pickCompatibleWasm();
-                const module = await WebAssembly.compile(picked.bytes);
+                let module: WebAssembly.Module;
+                let variant: string;
+                if (msg.module) {
+                    module = msg.module;
+                    variant = msg.variant ?? 'relaxed';
+                } else {
+                    const picked = await pickCompatibleWasm();
+                    module = await WebAssembly.compile(picked.bytes);
+                    variant = picked.variant;
+                }
                 const instance = await WebAssembly.instantiate(module, {});
                 runner = new TinyTranslateWasmRunner(instance.exports as unknown as TinyTranslateWasmExports);
-                post({ type: 'ready', variant: picked.variant });
+                post({ type: 'ready', variant });
             } else if (msg.type === 'loadCore') {
                 if (!runner) throw new Error('TinyTranslate WASM 尚未初始化');
                 const ms = runner.loadCore(msg.buf);
@@ -429,6 +437,14 @@ if (isDedicatedWorker) {
                 if (!runner) throw new Error('TinyTranslate WASM 尚未初始化');
                 runner.loadPack(msg.kind, msg.lang, msg.buf);
                 post({ type: 'packLoaded', kind: msg.kind, lang: msg.lang });
+            } else if (msg.type === 'loadPacks') {
+                if (!runner) throw new Error('TinyTranslate WASM 尚未初始化');
+                let ms = 0;
+                if (msg.core) ms = runner.loadCore(msg.core);
+                for (const pack of msg.packs) {
+                    runner.loadPack(pack.kind, pack.lang, pack.buf);
+                }
+                post({ type: 'coreLoaded', ms });
             } else if (msg.type === 'translate') {
                 if (!runner) throw new Error('TinyTranslate WASM 尚未初始化');
                 const result = await runner.translate(msg);

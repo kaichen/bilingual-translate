@@ -119,13 +119,13 @@ describe('tinytranslate/markup — 短段微批 nl_html 打包与拆回', () => 
             maxSegments: 4,
             maxChars: 160,
             maxItemChars: 80,
-            delayMs: 15,
+            delayMs: 4,
         });
         expect(TINYTRANSLATE_BATCH_LIMITS.subtitle).toEqual({
             maxSegments: 2,
             maxChars: 160,
             maxItemChars: 80,
-            delayMs: 15,
+            delayMs: 4,
         });
     });
 

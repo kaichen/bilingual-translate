@@ -30,7 +30,7 @@ function setup(size: number, threads = 1, failSecond = false, variant = 'relaxed
                     this.reply({ type: 'error', error: '启动失败' });
                 } else this.reply({ type: 'ready', variant });
             }
-            if (cmd.type === 'loadCore') this.reply({ type: 'coreLoaded', ms: 1 });
+            if (cmd.type === 'loadCore' || cmd.type === 'loadPacks') this.reply({ type: 'coreLoaded', ms: 1 });
             if (cmd.type === 'loadPack') this.reply({ type: 'packLoaded', kind: cmd.kind, lang: cmd.lang });
         }
         done(id: string) {
@@ -111,6 +111,54 @@ describe('Offscreen Worker Pool', () => {
         expect(workers[1].terminate).not.toHaveBeenCalled();
         workers[1].done('b');
         await expect(b).resolves.toMatchObject({ text: 'b' });
+        pool.dispose();
+    });
+
+    it('共享编译 WebAssembly.Module，单事务批读并缓存原始模型包，warmup 支持全语对预热', async () => {
+        const { pool, workers } = (() => {
+            const getPacks = vi.spyOn(packStore, 'getPacks').mockImplementation(async files =>
+                new Map(files.map(file => [file, { file, bytes: new ArrayBuffer(16), rawBytes: 16, updatedAt: 0 }])));
+            const ws: Array<{ commands: WorkerCommand[]; onmessage?: (e: { data: WorkerEvent }) => void; terminate: ReturnType<typeof vi.fn>; done: (id: string) => void }> = [];
+            class FakeWorker {
+                onmessage?: (event: { data: WorkerEvent }) => void;
+                terminate = vi.fn();
+                commands: WorkerCommand[] = [];
+                postMessage(cmd: WorkerCommand) {
+                    this.commands.push(cmd);
+                    if (cmd.type === 'init') this.onmessage?.({ data: { type: 'ready', variant: cmd.variant ?? 'relaxed' } });
+                    if (cmd.type === 'loadCore' || cmd.type === 'loadPacks') this.onmessage?.({ data: { type: 'coreLoaded', ms: 1 } });
+                    if (cmd.type === 'loadPack') this.onmessage?.({ data: { type: 'packLoaded', kind: cmd.kind, lang: cmd.lang } });
+                }
+                done(id: string) {
+                    this.onmessage?.({ data: { type: 'done', id, text: id, ms: 1, steps: 1 } });
+                }
+            }
+            const loadModule = vi.fn(async () => ({ variant: 'relaxed', module: { tag: 'shared' } as unknown as WebAssembly.Module }));
+            const p = new WorkerPool(() => {
+                const w = new FakeWorker();
+                ws.push(w);
+                return w as unknown as Worker;
+            }, 2, 1, { loadModule });
+            return { pool: p, workers: ws };
+        })();
+
+        const getPacksSpy = vi.mocked(packStore.getPacks);
+        await pool.run({ type: 'warmup', src: 'en', tgt: 'zh' });
+        expect(getPacksSpy).toHaveBeenCalledTimes(1);
+        expect(getPacksSpy.mock.calls[0][0]).toEqual(['core.ttpack', 'en.ttpack', 'en_in.ttpack', 'zh.ttpack', 'zh_out.ttpack']);
+        expect(workers[0].commands.map(c => c.type)).toEqual(['init', 'loadPacks']);
+
+        // 并发双槽应复用共享 WebAssembly.Module 与 packCache（不再触发第二次 getPacks）
+        const a = pool.run(job('a'));
+        const b = pool.run(job('b'));
+        await vi.waitFor(() => expect(workers[1].commands.at(-1)).toEqual(job('b')));
+        expect(getPacksSpy).toHaveBeenCalledTimes(1);
+        expect(workers[0].commands[0]).toMatchObject({ type: 'init', module: { tag: 'shared' } });
+        expect(workers[1].commands[0]).toMatchObject({ type: 'init', module: { tag: 'shared' } });
+        expect(workers[1].commands.map(c => c.type)).toEqual(['init', 'loadPacks', 'translate']);
+        workers[0].done('a');
+        workers[1].done('b');
+        await Promise.all([a, b]);
         pool.dispose();
     });
 });

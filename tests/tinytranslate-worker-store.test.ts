@@ -592,4 +592,41 @@ describe('语对池与复读保护', () => {
         expect(wasm.allocs.size).toBe(0);
         runner.dispose();
     });
+
+    it('优先走 tinytranslate_stream_step_n + tinytranslate_stream_result 且支持 -2 复读熔断', async () => {
+        const wasm = createFakeWasmExports({ outputs: [] });
+        let calls = 0;
+        let resultReads = 0;
+        let repeatMode = false;
+        const writeCString = (text: string) => {
+            const bytes = new TextEncoder().encode(`${text}\0`);
+            const p = wasm.exports.tinytranslate_alloc(bytes.length);
+            new Uint8Array(wasm.memory.buffer).set(bytes, p);
+            return p;
+        };
+        wasm.exports.tinytranslate_stream_step_n = (_s, n) => {
+            calls++;
+            if (repeatMode) return -2;
+            return calls === 1 ? n : 0;
+        };
+        let lastResultPtr = 0;
+        wasm.exports.tinytranslate_stream_result = () => {
+            resultReads++;
+            lastResultPtr = writeCString('一次读取的最终译文');
+            return lastResultPtr;
+        };
+        const runner = new TinyTranslateWasmRunner(wasm.exports, async () => {}, 12);
+        seedRunner(runner);
+
+        const ok = await runner.translate(makeFakeReq('step-n-ok'));
+        expect(ok).toMatchObject({ cancelled: false, text: '一次读取的最终译文', steps: 8 });
+        expect(resultReads).toBe(1);
+        expect(wasm.stats().nextCalls).toBe(0);
+        if (lastResultPtr) wasm.exports.tinytranslate_dealloc(lastResultPtr, 0);
+
+        repeatMode = true;
+        await expect(runner.translate(makeFakeReq('step-n-repeat'))).rejects.toThrow('复读');
+        expect(wasm.stats().streamFreed).toBe(2);
+        runner.dispose();
+    });
 });

@@ -25,13 +25,13 @@ export const TINYTRANSLATE_BATCH_LIMITS = {
         maxSegments: 4,
         maxChars: 160,
         maxItemChars: 80,
-        delayMs: 15,
+        delayMs: 4,
     },
     subtitle: {
         maxSegments: 2,
         maxChars: 160,
         maxItemChars: 80,
-        delayMs: 15,
+        delayMs: 4,
     },
 } as const satisfies Record<'page' | 'subtitle', Required<TinyTranslateBatchLimits>>;
 

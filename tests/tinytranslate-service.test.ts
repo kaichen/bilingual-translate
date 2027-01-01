@@ -620,7 +620,7 @@ describe('tinytranslate/host — 调度、取消、超时强杀、空闲关闭�
         expect(mock.stats().createCalls).toBe(0);
         await seedPair(store);
         await host.warmup(settings);
-        expect(mock.sent).toEqual([{ type: 'warmup' }]);
+        expect(mock.sent).toEqual([{ type: 'warmup', src: 'en', tgt: 'zh' }]);
         await vi.advanceTimersByTimeAsync(60_000);
         expect(mock.stats().closeCalls).toBe(1);
     });

@@ -1,5 +1,6 @@
 import { packStore } from '../providers/tinytranslate/store';
-import type { OffscreenCommand, WorkerCommand, WorkerEvent } from '../providers/tinytranslate/types';
+import type { OffscreenCommand, PackKind, WorkerCommand, WorkerEvent } from '../providers/tinytranslate/types';
+import { pickCompatibleWasm } from './worker';
 
 type Job = Extract<OffscreenCommand, { type: 'translate' | 'warmup' }>;
 type Reply = Extract<WorkerEvent, { type: 'done' | 'cancelled' }>;
@@ -8,6 +9,25 @@ interface Request {
     resolve: (result?: Reply) => void;
     reject: (error: unknown) => void;
     cancelled?: boolean;
+}
+
+export interface CompiledWasmModule {
+    variant: string;
+    module: WebAssembly.Module;
+}
+
+type ModuleLoader = () => Promise<CompiledWasmModule>;
+
+function defaultModuleLoader(): ModuleLoader | undefined {
+    const hasChromeUrl = typeof (globalThis as { chrome?: { runtime?: { getURL?: unknown } } }).chrome?.runtime?.getURL === 'function';
+    if (!hasChromeUrl || typeof WebAssembly?.compile !== 'function' || typeof globalThis.fetch !== 'function') {
+        return undefined;
+    }
+    return async () => {
+        const picked = await pickCompatibleWasm();
+        const module = await WebAssembly.compile(picked.bytes);
+        return { variant: picked.variant, module };
+    };
 }
 
 // 每槽至多一个在途命令。模型加载和推理串行，取消可旁路。
@@ -47,37 +67,88 @@ class Slot {
                 };
                 worker.onerror = event => reject(new Error(event.message || 'TinyTranslate Worker 运行异常'));
                 worker.onmessageerror = () => reject(new Error('Worker 消息解析失败'));
-                worker.postMessage(cmd, 'buf' in cmd ? [cmd.buf] : []);
+                const transfer: Transferable[] = 'buf' in cmd
+                    ? [cmd.buf]
+                    : cmd.type === 'loadPacks'
+                        ? [
+                            ...(cmd.core ? [cmd.core] : []),
+                            ...cmd.packs.map(p => p.buf),
+                        ]
+                        : [];
+                worker.postMessage(cmd, transfer);
             });
         } finally {
             this.reject = undefined;
         }
     }
 
-    async prepare(create: () => Worker, threads: number, single: () => void) {
+    async prepare(
+        create: () => Worker,
+        threads: number,
+        single: () => void,
+        getSharedModule: (() => Promise<CompiledWasmModule | undefined>) | undefined,
+        getPackBytes: (files: string[]) => Promise<Map<string, ArrayBuffer>>,
+    ) {
         if (!this.worker) {
             this.worker = create();
             const timer = setTimeout(() => this.reset(), 15000);
             try {
-                const ready = await this.send({ type: 'init', threads });
+                const shared = threads === 1 && getSharedModule ? await getSharedModule() : undefined;
+                if (this.current?.cancelled) return;
+                const ready = await this.send(
+                    shared
+                        ? { type: 'init', threads, module: shared.module, variant: shared.variant }
+                        : { type: 'init', threads },
+                );
                 if (ready.type === 'ready' && (ready.variant === 'simd' || ready.variant === 'scalar')) single();
             } finally {
                 clearTimeout(timer);
             }
         }
         const { job } = this.current!;
-        const files: Array<['core' | 'lang' | 'in' | 'out', string]> = [['core', 'core']];
-        if (job.type === 'translate') files.push(['lang', job.src], ['in', job.src], ['lang', job.tgt], ['out', job.tgt]);
-        for (const [kind, lang] of files) {
-            const file = kind === 'in' || kind === 'out' ? `${lang}_${kind}.ttpack` : `${lang}.ttpack`;
-            if (this.loaded.has(file)) continue;
-            const record = await packStore.getPack(file);
-            if (this.current?.cancelled) return;
-            if (!record) throw new Error(`TinyTranslate 本地模型尚未就绪（缺少：${file}），请前往设置页面下载模型`);
-            const buf = record.bytes;
-            await this.send(kind === 'core' ? { type: 'loadCore', buf } : { type: 'loadPack', kind, lang, buf });
-            this.loaded.add(file);
+        const needed: Array<{ kind: PackKind; lang: string; file: string }> = [
+            { kind: 'core', lang: 'core', file: 'core.ttpack' },
+        ];
+        if (job.src && job.tgt) {
+            needed.push(
+                { kind: 'lang', lang: job.src, file: `${job.src}.ttpack` },
+                { kind: 'in', lang: job.src, file: `${job.src}_in.ttpack` },
+                { kind: 'lang', lang: job.tgt, file: `${job.tgt}.ttpack` },
+                { kind: 'out', lang: job.tgt, file: `${job.tgt}_out.ttpack` },
+            );
         }
+        const toLoad = needed.filter(item => !this.loaded.has(item.file));
+        if (toLoad.length === 0) return;
+
+        const buffers = await getPackBytes(toLoad.map(item => item.file));
+        if (this.current?.cancelled) return;
+        for (const item of toLoad) {
+            if (!buffers.has(item.file)) {
+                throw new Error(`TinyTranslate 本地模型尚未就绪（缺少：${item.file}），请前往设置页面下载模型`);
+            }
+        }
+
+        if (toLoad.length === 1) {
+            const only = toLoad[0];
+            const buf = buffers.get(only.file)!.slice(0);
+            await this.send(
+                only.kind === 'core'
+                    ? { type: 'loadCore', buf }
+                    : { type: 'loadPack', kind: only.kind, lang: only.lang, buf },
+            );
+            this.loaded.add(only.file);
+            return;
+        }
+
+        let coreBuf: ArrayBuffer | undefined;
+        const packs: Array<{ kind: Exclude<PackKind, 'core'>; lang: string; buf: ArrayBuffer }> = [];
+        for (const item of toLoad) {
+            const buf = buffers.get(item.file)!.slice(0);
+            if (item.kind === 'core') coreBuf = buf;
+            else packs.push({ kind: item.kind, lang: item.lang, buf });
+        }
+        await this.send({ type: 'loadPacks', core: coreBuf, packs });
+        for (const item of toLoad) this.loaded.add(item.file);
     }
 
     async infer(job: Job) {
@@ -98,11 +169,50 @@ class Slot {
 export class WorkerPool {
     private readonly slots: Slot[];
     private readonly queue: Request[] = [];
+    private readonly moduleLoader?: ModuleLoader;
+    private sharedModulePromise?: Promise<CompiledWasmModule | undefined>;
+    private readonly packCache = new Map<string, ArrayBuffer>();
     private limit: number;
 
-    constructor(private create: () => Worker, size: number, private threads = 1) {
+    constructor(
+        private create: () => Worker,
+        size: number,
+        private threads = 1,
+        options: { loadModule?: ModuleLoader } = {},
+    ) {
         this.slots = Array.from({ length: size }, () => new Slot());
         this.limit = threads > 1 ? 1 : size;
+        this.moduleLoader = options.loadModule ?? defaultModuleLoader();
+    }
+
+    private getSharedModule(): Promise<CompiledWasmModule | undefined> {
+        if (!this.moduleLoader) return Promise.resolve(undefined);
+        if (!this.sharedModulePromise) {
+            const loader = this.moduleLoader;
+            this.sharedModulePromise = loader().catch(() => {
+                this.sharedModulePromise = undefined;
+                return undefined;
+            });
+        }
+        return this.sharedModulePromise;
+    }
+
+    private async getPackBytes(files: string[]): Promise<Map<string, ArrayBuffer>> {
+        const result = new Map<string, ArrayBuffer>();
+        const missing: string[] = [];
+        for (const file of files) {
+            const hit = this.packCache.get(file);
+            if (hit) result.set(file, hit);
+            else missing.push(file);
+        }
+        if (missing.length > 0) {
+            const fetched = await packStore.getPacks(missing);
+            for (const [file, record] of fetched) {
+                this.packCache.set(file, record.bytes);
+                result.set(file, record.bytes);
+            }
+        }
+        return result;
     }
 
     run(job: Job): Promise<Reply | undefined> {
@@ -126,6 +236,8 @@ export class WorkerPool {
             slot.cancel();
             slot.reset();
         }
+        this.packCache.clear();
+        this.sharedModulePromise = undefined;
     }
 
     private drain() {
@@ -144,7 +256,13 @@ export class WorkerPool {
         const { job } = request;
         let prepared = false;
         try {
-            await slot.prepare(this.create, this.threads, () => { this.limit = 1; });
+            await slot.prepare(
+                this.create,
+                this.threads,
+                () => { this.limit = 1; },
+                this.moduleLoader ? () => this.getSharedModule() : undefined,
+                files => this.getPackBytes(files),
+            );
             if (this.slots.indexOf(slot) >= this.limit && !request.cancelled) {
                 this.queue.unshift(request);
                 return;

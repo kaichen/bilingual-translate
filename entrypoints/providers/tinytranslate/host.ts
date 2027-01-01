@@ -1086,7 +1086,11 @@ export class TinyTranslateHost {
         const files = requiredPacks(settings.sources, settings.to).map(pack => pack.file);
         if (!files.length || (await this.store.missingFiles(files)).length || epoch !== this.verifiedEpoch) return;
         const port = await this.ensureOffscreen();
-        if (epoch === this.verifiedEpoch) port.postMessage({ type: 'warmup' });
+        if (epoch === this.verifiedEpoch) {
+            const src = normalizeTinyTranslateLang(settings.sources[0] || 'en');
+            const tgt = normalizeTinyTranslateLang(settings.to);
+            port.postMessage(src && tgt && src.code !== tgt.code ? { type: 'warmup', src: src.code, tgt: tgt.code } : { type: 'warmup' });
+        }
         this.scheduleIdleClose();
     }
 

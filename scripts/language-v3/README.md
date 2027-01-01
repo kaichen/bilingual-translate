@@ -51,3 +51,18 @@ agent-python -B -m unittest discover -s scripts/language-v3 -v
 `mise exec -- python -B scripts/language-v3/frequency.py --fetch` 从 [wordfreq 3.1.1](https://pypi.org/project/wordfreq/3.1.1/) 的 wheel 提取十种语言的字母词条和频率档。固定 Python 3.12、msgpack 1.1.2，也可使用 pip 内附的解码器。只读取数据，先检验原包摘要。复现时可把相同摘要的包放在 `.agents/out/language-v3/raw/wordfreq.whl`。这份外部词频没有句子、分区或任务标签。取词与统计只依赖固定词频档和训练数据。聚合来源可能包含同一词条或同源网页，不能由此推断网页级独立性。
 
 引用 [Robyn Speer, 2022, wordfreq](https://doi.org/10.5281/zenodo.7199437)。数据按 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) 提供。感谢 [Google Books Ngram Viewer](https://books.google.com/ngrams)、Leeds Internet Corpus、Wikipedia、ParaCrawl、[OpenSubtitles](https://www.opensubtitles.org/) 和 Marc Brysbaert 等人提供的[免费 SUBTLEX 数据](http://crr.ugent.be/programs-data/subtitle-frequencies)。详见[上游来源与条款](https://github.com/rspeer/wordfreq#license-and-credits)。本仓库不分发词表、原始语料或模型文件。
+
+## 非拉丁短句
+
+```sh
+mise exec -- pnpm exec node scripts/language-v3/search/train-classifier.mjs
+mise exec -- pnpm exec node scripts/language-v3/search/train-ngram3.mjs
+mise exec -- pnpm exec node scripts/language-v3/search/train-ngram3.mjs --freq
+mise exec -- pnpm exec node scripts/language-v3/search/fuse.mjs 2
+mise exec -- pnpm exec node scripts/language-v3/search/final-evaluate.mjs
+mise exec -- pnpm exec node scripts/language-v3/search/final-evaluate.mjs --lo
+```
+
+以同一套 1–3 字散列特征合并分类器系数、训练文本分布和聚合词频分布。该组只用 v1、v2 和 KDE4 训练分区及公共词频。两次重训均得到 32,784 字节，SHA-256 为 `4c575c1837a451fea042a44dd4ba9436e7d284fb790ac821bea9c9f317e71f8a`。中日和俄乌分别比较，有明确假名、谚文则直接判别。
+
+单独看少于 60 个字母、非拉丁目标字系至少 2 字且至少为拉丁字母数一半的开发子集。界面漏译 8/1,910、同语多送 12/1,303、范围外送译 11/484。正文为 1/2,556、1/2,429、0/379。保持权重和阈值不变，LibreOffice 诊断（种子 5201）为 93/24,221、195/17,469、89/5,845。短句子集只用于研究，完整评测不按字系或长度筛选。

@@ -84,8 +84,41 @@ export async function pickCompatibleWasm(
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-function yieldToEventLoop(): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, 0));
+export const DEFAULT_YIELD_SLICE_MS = 12;
+
+interface YieldController {
+    yieldTurn: () => Promise<void>;
+    close: () => void;
+}
+
+function createMessageChannelYielder(): YieldController {
+    // 浏览器 Worker 中复用单实例 MessageChannel 让出事件循环，避免 setTimeout(0) 嵌套 4ms clamping。
+    if (typeof MessageChannel !== 'function') {
+        return {
+            yieldTurn: () => new Promise<void>(resolve => setTimeout(resolve, 0)),
+            close: () => {},
+        };
+    }
+    const channel = new MessageChannel();
+    const pending: Array<() => void> = [];
+    channel.port1.onmessage = () => {
+        const resolve = pending.shift();
+        resolve?.();
+    };
+    return {
+        yieldTurn: () => new Promise<void>(resolve => {
+            pending.push(resolve);
+            channel.port2.postMessage(undefined);
+        }),
+        close: () => {
+            channel.port1.onmessage = null;
+            channel.port1.close();
+            channel.port2.close();
+            while (pending.length > 0) {
+                pending.shift()?.();
+            }
+        },
+    };
 }
 
 export class TinyTranslateWasmRunner {
@@ -96,11 +129,30 @@ export class TinyTranslateWasmRunner {
     private readonly inBufs = new Map<string, Uint8Array>();
     private readonly outBufs = new Map<string, Uint8Array>();
     private readonly cancelledIds = new Set<string>();
+    private defaultYielder: YieldController | null = null;
+    private readonly customYieldTurn?: () => Promise<void>;
+    private readonly yieldSliceMs: number;
 
     constructor(
         private readonly exports: TinyTranslateWasmExports,
-        private readonly yieldTurn: () => Promise<void> = yieldToEventLoop,
-    ) {}
+        yieldTurn?: () => Promise<void>,
+        yieldSliceMs?: number,
+    ) {
+        this.customYieldTurn = yieldTurn;
+        // 显式注入 yieldTurn 且未指定 yieldSliceMs 时默认 0ms，兼容既有单测“每步让出”；
+        // 生产默认路径（MessageChannel）使用 12ms 时间片避免高频无谓让出。
+        this.yieldSliceMs = yieldSliceMs ?? (yieldTurn ? 0 : DEFAULT_YIELD_SLICE_MS);
+    }
+
+    private yieldTurn(): Promise<void> {
+        if (this.customYieldTurn) {
+            return this.customYieldTurn();
+        }
+        if (!this.defaultYielder) {
+            this.defaultYielder = createMessageChannelYielder();
+        }
+        return this.defaultYielder.yieldTurn();
+    }
 
     private mem(): Uint8Array {
         return new Uint8Array(this.exports.memory.buffer);
@@ -243,23 +295,35 @@ export class TinyTranslateWasmRunner {
             if (!stream) {
                 throw new Error('无法创建 TinyTranslate 翻译流');
             }
-            let last = '';
+            let lastPtr = 0;
             let steps = 0;
+            let lastYieldAt = performance.now();
+            let text = '';
             try {
                 for (;;) {
                     if (this.cancelledIds.delete(req.id)) {
                         return { cancelled: true };
                     }
                     const ptr = this.exports.tinytranslate_stream_next(stream);
+                    if (this.cancelledIds.delete(req.id)) {
+                        return { cancelled: true };
+                    }
                     if (!ptr) break;
-                    last = this.readCString(ptr);
+                    lastPtr = ptr;
                     steps++;
-                    await this.yieldTurn();
+                    const now = performance.now();
+                    if (now - lastYieldAt >= this.yieldSliceMs) {
+                        await this.yieldTurn();
+                        lastYieldAt = performance.now();
+                    }
                 }
+                // 循环内只记指针，自然结束后、释放 stream 之前解码一次，避免每步重复 UTF-8 解码与释放后读取；
+                // readCString 内部会重新调用 this.mem()，免疫解码期间的 WASM memory grow。
+                text = lastPtr ? this.readCString(lastPtr) : '';
             } finally {
                 this.exports.tinytranslate_stream_free(stream);
             }
-            return { cancelled: false, text: last, ms: performance.now() - t0, steps };
+            return { cancelled: false, text, ms: performance.now() - t0, steps };
         } finally {
             this.freeBuf(input);
             this.cancelledIds.delete(req.id);
@@ -280,6 +344,8 @@ export class TinyTranslateWasmRunner {
         this.inBufs.clear();
         this.outBufs.clear();
         this.cancelledIds.clear();
+        this.defaultYielder?.close();
+        this.defaultYielder = null;
     }
 }
 

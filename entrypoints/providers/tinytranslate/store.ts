@@ -153,9 +153,41 @@ export class TinyTranslatePackStore {
         });
     }
 
-    async missingFiles(files: string[]): Promise<string[]> {
+    private async listPackKeys(): Promise<string[]> {
+        const db = await this.db();
+        const tx = db.transaction(TINYTRANSLATE_IDB_STORE, 'readonly');
+        const store = tx.objectStore(TINYTRANSLATE_IDB_STORE);
+        if (typeof store.getAllKeys === 'function') {
+            const keys = await reqResult<IDBValidKey[]>(store.getAllKeys());
+            return keys.map(String);
+        }
+        // 兼容未实现 getAllKeys 的环境/fake IDB：仅遍历 key，不反序列化 value（bytes）。
+        if (typeof store.openKeyCursor === 'function') {
+            return new Promise<string[]>((resolve, reject) => {
+                const keys: string[] = [];
+                const cursorReq = store.openKeyCursor();
+                cursorReq.onerror = () => reject(cursorReq.error ?? new Error('读取模型键列表失败'));
+                cursorReq.onsuccess = () => {
+                    const cursor = cursorReq.result;
+                    if (!cursor) {
+                        resolve(keys);
+                        return;
+                    }
+                    if (cursor.key !== undefined && cursor.key !== null) {
+                        keys.push(String(cursor.key));
+                    }
+                    cursor.continue();
+                };
+            });
+        }
+        // 兜底极简 mock（同时缺少 getAllKeys 与 openKeyCursor）；真实浏览器均走 getAllKeys。
         const metas = await this.listPackMeta();
-        const cached = new Set(metas.map(m => m.file));
+        return metas.map(m => m.file);
+    }
+
+    async missingFiles(files: string[]): Promise<string[]> {
+        if (files.length === 0) return [];
+        const cached = new Set(await this.listPackKeys());
         return files.filter(f => !cached.has(f));
     }
 

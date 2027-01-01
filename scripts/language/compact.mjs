@@ -3,18 +3,20 @@ import { readFileSync } from 'node:fs';
 import { makeModel } from './search/common.mjs';
 
 const labels = ['zh-Hans', 'en', 'ja', 'ko', 'fr', 'ru', 'de', 'es', 'it', 'pt', 'uk'];
-const width = 12, buckets = 16384;
+const buckets = 16384;
 
-export function compactClassifier() {
-    const bytes = readFileSync('.agents/out/language-v1/compact.bin');
+export function compactClassifier(linear = false) {
+    const width = linear ? labels.length : 12;
+    const projectionSize = linear ? 0 : width * labels.length;
+    const bytes = readFileSync('.agents/out/language-v1/' + (linear ? 'wide-linear.bin' : 'compact.bin'));
     const n = width * buckets;
-    if (bytes.length !== n + (width + width * labels.length + labels.length) * 4) {
-        throw new Error('量化网络权重长度不符');
+    if (bytes.length !== n + (width + projectionSize + labels.length) * 4) {
+        throw new Error('量化权重长度不符');
     }
     const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length);
     const table = new Int8Array(data, 0, n);
     const scale = new Float32Array(data, n, width);
-    const projection = new Float32Array(data, n + width * 4, width * labels.length);
+    const projection = new Float32Array(data, n + width * 4, projectionSize);
     const bias = new Float32Array(data, n + (width + projection.length) * 4);
     return function infer(text, page, local) {
         const cleaned = text.toLowerCase().replace(/[^\p{L}]+/gu, ' ').trim();
@@ -33,19 +35,24 @@ export function compactClassifier() {
             }
         }
         const norm = Math.sqrt(count);
-        for (let k = 0; k < width; k++) hidden[k] = Math.tanh(hidden[k] * scale[k] / norm);
+        for (let k = 0; k < width; k++) {
+            const pooled = hidden[k] * scale[k] / norm;
+            hidden[k] = linear ? pooled : Math.tanh(pooled);
+        }
         let best = -Infinity, lang;
         for (const [i, label] of labels.entries()) {
             let score = bias[i];
-            for (let k = 0; k < width; k++) score += hidden[k] * projection[k * labels.length + i];
+            if (linear) score += hidden[i];
+            else for (let k = 0; k < width; k++) score += hidden[k] * projection[k * labels.length + i];
             if (label === page) score += 0.1;
             if (label === local) score += 0.2;
             if (score > best) { best = score; lang = label; }
         }
-        return { lang, nn: 1 };
+        return { lang, nn: Number(!linear) };
     };
 }
 
-export function create() {
-    return makeModel(compactClassifier());
+export function create(api, name = 'compact') {
+    if (!['compact', 'wide-linear'].includes(name)) throw new Error('未知量化候选 ' + name);
+    return makeModel(compactClassifier(name === 'wide-linear'));
 }

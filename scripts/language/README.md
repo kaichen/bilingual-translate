@@ -97,6 +97,13 @@ mise exec -- pnpm --silent run language scripts/language/compact.mjs compact
 
 用 30 万条训练原句，按 Unicode 码点统计 1–4 字符组合。16,384 个桶各存 12 维 int8 嵌入。先按有效特征个数的平方根归一化，逐通道恢复尺度，经过 tanh 和线性分类层。保留 float32 的量化系数、分类层和偏置。权重共 197,228 字节。首版切分规则下正确 28,631 / 30,320，单语识别 9,978 / 10,000。与初始 NN 相比，训练量、散列桶、窗口和量化均有变化，不能把增益单独归于 int8。
 
+用同一组语料、特征、批次、轮次和学习率训练无隐藏层的线性分类器。每桶直接累加 11 个语言分数，权重 180,312 字节。首版切分下正确 28,531 / 30,320，单语识别 9,964 / 10,000。两种模型的 JS 预测与 Python 解量化结果在 2,314 条抽样和补充样本上一致。
+
+```sh
+agent-python -B scripts/language/train_compact.py --linear
+mise exec -- pnpm --silent run language scripts/language/compact.mjs wide-linear compact
+```
+
 ## 限制
 
 来源语言是语料标注，未逐条人工复标。能够隔离下载分片中的翻译连通组和规范化重合，不能保证不同来源的语义近似改写完全隔离。跨来源测试是界面文本和合成网页片段，需与真实浏览器行为分开解释。

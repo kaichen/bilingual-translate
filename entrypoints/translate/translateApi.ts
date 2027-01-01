@@ -1,3 +1,4 @@
+import { decodeBeam } from '../providers/tinytranslate/policy';
 /**
  * 翻译API代理模块
  * 整合翻译队列管理，作为翻译函数和后台翻译服务之间的中间层
@@ -9,7 +10,7 @@ import { nextRequestId } from './request-id';
 import { config } from '../config/config';
 import { shouldSkipTranslation } from '../utils/common';
 import { TranslationCancelledError } from './errors';
-import { chromeEngineOf, servicesType } from '../providers/registry';
+import { chromeEngineOf, providerOf, servicesType } from '../providers/registry';
 import { sendSuccessMessage } from '../ui/tip';
 import { PROMPT_BATCH_MAX_SEGMENTS } from '../providers/llm/chrome-prompt';
 import type { TranslationResponse, TranslateRequest, RequestPriority } from '../utils/messages';
@@ -21,7 +22,8 @@ configureQueue(() => {
     return chromeEngineOf(config.service) === 'prompt' ? PROMPT_BATCH_MAX_SEGMENTS : 1;
   }
   if (servicesType.isLocalModel(config.service)) {
-    return servicesType.batchSize(config.service) ?? 1;
+    const provider = providerOf(config.service);
+    return (provider?.batchSize ?? 1) * (provider?.workers?.() ?? 1);
   }
   const batchSize = servicesType.batchSize(config.service);
   return batchSize ? Math.max(config.maxConcurrentTranslations, batchSize) : config.maxConcurrentTranslations;
@@ -83,7 +85,8 @@ export async function translateText(origin: string, _context: string = '', optio
     : options.signal ?? pageRequests.signal;
   if (signal.aborted) throw new TranslationCancelledError();
 
-  const dedupeKey = JSON.stringify([routeId, purpose, service, config.to, useCache, origin]);
+  const beam = servicesType.isLocalModel(service) ? decodeBeam(origin, purpose, options.priority) : undefined;
+  const dedupeKey = JSON.stringify([beam, routeId, purpose, service, config.to, useCache, origin]);
   const attachWaiter = (entry: InFlightEntry): Promise<string> => {
     return new Promise<string>((resolve, reject) => {
       let settled = false;

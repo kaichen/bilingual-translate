@@ -80,6 +80,7 @@ export type OffscreenCommand =
     | { type: 'cancel'; id: string }
     | { type: 'download'; id: string; packs: PackRequirement[] }
     | { type: 'cancelDownload'; id: string }
+    | { type: 'warmup' }
     | { type: 'release' };
 
 export type OffscreenEvent =
@@ -104,7 +105,7 @@ export type OffscreenEvent =
 
 // Offscreen <-> Worker 协议
 export type WorkerCommand =
-    | { type: 'init' }
+    | { type: 'init'; threads?: number }
     | { type: 'loadCore'; buf: ArrayBuffer }
     | { type: 'loadPack'; kind: Exclude<PackKind, 'core'>; lang: string; buf: ArrayBuffer }
     | {

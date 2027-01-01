@@ -1,3 +1,4 @@
+import { decodeBeam, workerCount } from './policy';
 import { requestOrder } from '../../translate/priority';
 import type { RequestPriority } from '../../utils/messages';
 import type { ProviderTask } from '../request';
@@ -150,6 +151,7 @@ interface ActiveDownload {
 export interface TinyTranslateHostOptions {
     store?: TinyTranslatePackStore;
     bridge?: OffscreenBridge;
+    concurrency?: number;
     idleMs?: number;
     cancelGraceMs?: number;
 }
@@ -209,11 +211,13 @@ export class TinyTranslateHost {
     private batchGroups = new Map<string, BatchGroup>();
     private verifiedFiles = new Set<string>();
     private verifiedEpoch = 0;
-    private activeInfer = false;
-    private pendingRpc: PendingRpc | null = null;
+    private activeInfer = 0;
+    private readonly concurrency: number;
+    private readonly pending = new Map<string, PendingRpc>();
     private activeDownload: ActiveDownload | null = null;
 
     constructor(options: TinyTranslateHostOptions = {}) {
+        this.concurrency = options.concurrency ?? workerCount();
         this.store = options.store ?? packStore;
         this.bridge = options.bridge ?? createChromeOffscreenBridge();
         this.idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
@@ -260,12 +264,10 @@ export class TinyTranslateHost {
         this.port = null;
         this.clearIdleTimer();
 
-        if (this.pendingRpc) {
-            const rpc = this.pendingRpc;
-            this.pendingRpc = null;
-            if (rpc.graceTimer) clearTimeout(rpc.graceTimer);
+        for (const rpc of this.pending.values()) {
             rpc.reject(reason);
         }
+        this.pending.clear();
         if (this.activeDownload) {
             const dl = this.activeDownload;
             this.activeDownload = null;
@@ -276,35 +278,27 @@ export class TinyTranslateHost {
         }
     }
 
+    private clearRpc(id: string): void {
+        const rpc = this.pending.get(id);
+        if (rpc?.graceTimer) clearTimeout(rpc.graceTimer);
+        this.pending.delete(id);
+    }
+
     private handlePortEvent(event: OffscreenEvent): void {
         switch (event.type) {
-            case 'done': {
-                if (this.pendingRpc?.id !== event.id) return;
-                const rpc = this.pendingRpc;
-                this.pendingRpc = null;
-                if (rpc.graceTimer) clearTimeout(rpc.graceTimer);
-                rpc.resolve(event.text);
-                return;
-            }
-            case 'cancelled': {
-                if (this.pendingRpc?.id !== event.id) return;
-                const rpc = this.pendingRpc;
-                this.pendingRpc = null;
-                if (rpc.graceTimer) clearTimeout(rpc.graceTimer);
-                const err = new Error('翻译已取消');
-                err.name = 'AbortError';
-                rpc.reject(err);
-                return;
-            }
+            case 'done':
+            case 'cancelled':
             case 'error': {
-                if (isMissingPackError(event.error)) {
-                    this.invalidateVerifiedFiles();
+                const rpc = this.pending.get(event.id);
+                if (!rpc) return;
+                if (event.type === 'done') {
+                    rpc.resolve(event.text);
+                } else if (event.type === 'cancelled') {
+                    rpc.reject(new DOMException('翻译已取消', 'AbortError'));
+                } else {
+                    if (isMissingPackError(event.error)) this.invalidateVerifiedFiles();
+                    rpc.reject(new Error(event.error));
                 }
-                if (this.pendingRpc?.id !== event.id) return;
-                const rpc = this.pendingRpc;
-                this.pendingRpc = null;
-                if (rpc.graceTimer) clearTimeout(rpc.graceTimer);
-                rpc.reject(new Error(event.error));
                 return;
             }
             case 'downloadProgress': {
@@ -514,7 +508,7 @@ export class TinyTranslateHost {
     }
 
     private drainQueue(flushBacklog: boolean): void {
-        if (this.activeInfer) return;
+        if (this.activeInfer >= this.concurrency) return;
 
         // 清理空组并选出当前就绪且 order 最小的批组
         let bestGroup: BatchGroup | null = null;
@@ -537,13 +531,14 @@ export class TinyTranslateHost {
             this.directQueue.shift();
             nextDirect.signal.removeEventListener('abort', nextDirect.cancel);
 
-            this.activeInfer = true;
+            this.activeInfer++;
             this.clearIdleTimer();
             void this.runDirectJob(nextDirect).finally(() => {
-                this.activeInfer = false;
+                this.activeInfer--;
                 if (this.hasPendingWork()) this.drainQueue(true);
                 else this.scheduleIdleClose();
             });
+            this.drainQueue(flushBacklog);
             return;
         }
 
@@ -562,13 +557,14 @@ export class TinyTranslateHost {
                 item.signal.removeEventListener('abort', item.queueCancel);
             }
 
-            this.activeInfer = true;
+            this.activeInfer++;
             this.clearIdleTimer();
             void this.runBatchWithFallback(picked.items, picked.plan, bestGroup.limits).finally(() => {
-                this.activeInfer = false;
+                this.activeInfer--;
                 if (this.hasPendingWork()) this.drainQueue(true);
                 else this.scheduleIdleClose();
             });
+            this.drainQueue(flushBacklog);
             return;
         }
 
@@ -713,10 +709,7 @@ export class TinyTranslateHost {
 
             const cleanupAll = () => {
                 for (let i = 0; i < items.length; i++) cleanupItem(i);
-                if (this.pendingRpc?.id === id) {
-                    if (this.pendingRpc.graceTimer) clearTimeout(this.pendingRpc.graceTimer);
-                    this.pendingRpc = null;
-                }
+                this.clearRpc(id);
             };
 
             const finishDone = (text: string) => {
@@ -754,21 +747,22 @@ export class TinyTranslateHost {
                     finishFailAll(reason);
                     return;
                 }
-                if (this.pendingRpc?.id === id && !this.pendingRpc.graceTimer) {
-                    this.pendingRpc.graceTimer = setTimeout(() => {
-                        if (!rpcSettled && this.pendingRpc?.id === id) {
+                const rpc = this.pending.get(id);
+                if (rpc && !rpc.graceTimer) {
+                    rpc.graceTimer = setTimeout(() => {
+                        if (!rpcSettled && this.pending.has(id)) {
                             finishFailAll(reason);
-                            void this.closeOffscreen();
+                            if (!this.pending.size && !this.activeDownload) void this.closeOffscreen();
                         }
                     }, this.cancelGraceMs);
                 }
             };
 
-            this.pendingRpc = {
+            this.pending.set(id, {
                 id,
                 resolve: finishDone,
                 reject: finishFailAll,
-            };
+            });
 
             for (let i = 0; i < items.length; i++) {
                 const item = items[i];
@@ -893,10 +887,7 @@ export class TinyTranslateHost {
             const cleanup = () => {
                 if (timeoutTimer) clearTimeout(timeoutTimer);
                 req.signal.removeEventListener('abort', onAbort);
-                if (this.pendingRpc?.id === id) {
-                    if (this.pendingRpc.graceTimer) clearTimeout(this.pendingRpc.graceTimer);
-                    this.pendingRpc = null;
-                }
+                this.clearRpc(id);
             };
 
             const finishResolve = (value: string) => {
@@ -922,11 +913,12 @@ export class TinyTranslateHost {
                     finishReject(reason);
                     return;
                 }
-                if (this.pendingRpc?.id === id && !this.pendingRpc.graceTimer) {
-                    this.pendingRpc.graceTimer = setTimeout(() => {
-                        if (!settled && this.pendingRpc?.id === id) {
+                const rpc = this.pending.get(id);
+                if (rpc && !rpc.graceTimer) {
+                    rpc.graceTimer = setTimeout(() => {
+                        if (!settled && this.pending.has(id)) {
                             finishReject(abortReason ?? new Error('翻译取消超时，已重启本地引擎'));
-                            void this.closeOffscreen();
+                            if (!this.pending.size && !this.activeDownload) void this.closeOffscreen();
                         }
                     }, this.cancelGraceMs);
                 }
@@ -936,11 +928,11 @@ export class TinyTranslateHost {
                 triggerCancel(req.signal.reason ?? new Error('翻译已取消'));
             };
 
-            this.pendingRpc = {
+            this.pending.set(id, {
                 id,
                 resolve: finishResolve,
                 reject: (err) => finishReject(abortReason ?? err),
-            };
+            });
             req.signal.addEventListener('abort', onAbort, { once: true });
 
             if (req.timeout && req.timeout > 0) {
@@ -980,7 +972,7 @@ export class TinyTranslateHost {
         const limits = task.purpose === 'subtitle'
             ? TINYTRANSLATE_BATCH_LIMITS.subtitle
             : TINYTRANSLATE_BATCH_LIMITS.page;
-        const beam = task.purpose === 'subtitle' ? 1 : 2;
+        const beam = decodeBeam(task.origin, task.purpose, task.priority);
         const bypassBatch =
             task.purpose === 'test' ||
             task.purpose === 'input' ||
@@ -1024,6 +1016,17 @@ export class TinyTranslateHost {
             timeout: task.timeout,
             check: task.check,
         });
+    }
+
+    // 仅在显式选用本地服务且模型齐备时预热。失败不阻塞实际翻译。
+    async warmup(settings: LocalModelSettings): Promise<void> {
+        const epoch = this.verifiedEpoch;
+        if (this.activeDownload || this.activeInfer || this.hasPendingWork()) return;
+        const files = requiredPacks(settings.sources, settings.to).map(pack => pack.file);
+        if (!files.length || (await this.store.missingFiles(files)).length || epoch !== this.verifiedEpoch) return;
+        const port = await this.ensureOffscreen();
+        if (epoch === this.verifiedEpoch) port.postMessage({ type: 'warmup' });
+        this.scheduleIdleClose();
     }
 
     private settingsKey(settings: LocalModelSettings): string {

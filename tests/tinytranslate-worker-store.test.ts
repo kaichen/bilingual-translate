@@ -552,3 +552,44 @@ describe('TinyTranslatePackStore.missingFiles — IDB 零反序列化校验', ()
         expect(fake.spies.openCursorCalls).toHaveBeenCalledTimes(1);
     });
 });
+
+describe('语对池与复读保护', () => {
+    it('命中刷新 LRU，第四对淘汰最旧项，释放不重不漏', async () => {
+        const { exports } = createFakeWasmExports({ outputs: ['译'] });
+        let next = 0;
+        exports.tinytranslate_load = () => ++next;
+        const free = vi.spyOn(exports, 'tinytranslate_free');
+        const runner = new TinyTranslateWasmRunner(exports);
+        seedRunner(runner);
+        for (const src of ['ja', 'fr', 'de']) {
+            runner.loadPack('lang', src, makeValidPack());
+            runner.loadPack('in', src, makeValidPack());
+        }
+        for (const src of ['en', 'ja', 'fr', 'en', 'de', 'en']) {
+            await runner.translate({ ...makeFakeReq(), src });
+        }
+        expect(next).toBe(4);
+        expect(free.mock.calls).toEqual([[2]]);
+        runner.dispose();
+        expect(free.mock.calls.flat().sort()).toEqual([1, 2, 3, 4]);
+    });
+
+    it('异常长尾复读提前停止并释放资源，正常长文与原文重复保留', async () => {
+        const outputs = Array.from({ length: 96 }, (_, i) => '重复片段'.repeat(i + 1));
+        const wasm = createFakeWasmExports({ outputs });
+        wasm.memory.grow(1);
+        const runner = new TinyTranslateWasmRunner(wasm.exports);
+        seedRunner(runner);
+        await expect(runner.translate(makeFakeReq())).rejects.toThrow('复读');
+        expect(wasm.stats()).toMatchObject({ streamFreed: 1, nextCalls: 48 });
+        expect(wasm.allocs.size).toBe(0);
+        await expect(runner.translate({ ...makeFakeReq(), text: '合法'.repeat(48) })).resolves.toMatchObject({ steps: 96 });
+        outputs.splice(0, outputs.length, ...Array.from({ length: 100 }, (_, i) => '正常的长段落'.repeat(3) + i + '哈哈哈'));
+        await expect(runner.translate(makeFakeReq())).resolves.toMatchObject({ steps: 100 });
+        outputs.fill('持续无进展');
+        await expect(runner.translate(makeFakeReq())).rejects.toThrow('复读');
+        expect(wasm.stats().step).toBe(64);
+        expect(wasm.allocs.size).toBe(0);
+        runner.dispose();
+    });
+});

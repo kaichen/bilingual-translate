@@ -72,6 +72,7 @@ describe('TinyTranslate 模型缓存隔离', () => {
     expect(TINYTRANSLATE_CACHE_VERSION).toBe('ttpack03-v1');
     const key = buildKey('hello', local);
     expect(key).toContain(TINYTRANSLATE_CACHE_VERSION);
+    expect(buildKey('hello', { ...local, beam: 1 })).not.toBe(buildKey('hello', { ...local, beam: 2 }));
     expect(key).not.toBe(buildKey('hello', { ...local, service: services.chromeTranslator }));
     expect(key).not.toBe(buildKey('hello', { ...local, service: services.microsoft }));
     expect(key).not.toBe(buildKey('hello', { ...local, to: 'en' }));

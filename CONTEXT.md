@@ -90,12 +90,14 @@ Gemma 4 模型由 Chrome 的实验配置和组件分发管理，扩展不传模�
 
 ## TinyTranslate 本地离线翻译
 
-`providers/translate/tinytranslate.ts` 与 `providers/tinytranslate/*` 提供基于开源单线程 Rust WASM（`public/wasm/tinytranslate{-relaxed,,-scalar}.wasm`）的本机离线神经机器翻译，通过 `localModel` 能力词表接入注册表、设置页和后台路由。
+`providers/translate/tinytranslate.ts` 与 `providers/tinytranslate/*` 提供基于开源 Rust WASM（`public/wasm/tinytranslate*.wasm`）的本机离线神经机器翻译，通过 `localModel` 能力词表接入注册表、设置页和后台路由。
 
-推理运行在 MV3 Offscreen Document（`entrypoints/offscreen/index.html`、`main.ts`）托管的专用 Worker（`entrypoints/offscreen/worker.ts`）中，后台 `tinyTranslateHost` 通过长连接 Port（`tinytranslate-offscreen`）串行调度、传递取消信号并在空闲 60 秒后自动释放。运行时按 `WebAssembly.validate` 自动优选 `relaxed` → `simd` → `scalar`；解码循环采用复用的 `MessageChannel` 按 **12ms 时间片**让出（不可用时回退 `setTimeout(0)`），且仅在自然结束释放 stream 前单次读取 `lastPtr`（重取最新 `memory.buffer` 视图），避免 Chromium 嵌套定时器 4ms clamping 同时保持毫秒级取消响应。
+MV3 Offscreen Document 通过 `offscreen/pool.ts` 按需启动 1–3 个 Worker。后台 `tinyTranslateHost` 用 Port 按请求 ID 调度和取消，空闲 60 秒释放。每个 Worker 独立选择 `relaxed → simd → scalar`，复用 core 与最多 3 个 LRU 语对。选用本地服务或完成下载后，仅在所需模型齐备且空闲时预热主槽。解码每 12ms 让出事件循环，从第 48 步起每 16 步检查停滞或异常重复，熔断时释放流并报错。
+
+默认使用独立 Worker 池。可用 `VITE_TINYTRANSLATE_BACKEND=single pnpm build` 对照单槽，或用 `VITE_TINYTRANSLATE_BACKEND=mt pnpm build` 开启 COOP/COEP 和共享内存并行计算。隔离不可用、MT 启动或计算失败时回退独立 Worker 池，副槽启动失败后回退主槽。
 
 模型权重不打入扩展安装包，仅由设置页显式发起 `initializeLocalModel` 从 `https://dkaraush.github.io/tinytranslate/models/` 按需下载 `.ttpack.gz`，经 `DecompressionStream('gzip')` 解压并校验前 8 字节魔数 `TTPACK03` 后存入独立 IndexedDB（`bilingual-translate-models`）。翻译期绝不静默下载；`getLocalModelStatus` 与 `clearLocalModelCache` 直接在后台侧读写模型库，其中下载与清除仅限扩展自身页面调用。`store.ts` 的 `missingFiles()` 优先使用 `getAllKeys()`（回退 `openKeyCursor()`）仅查键名、避免反序列化大体积模型 `ArrayBuffer`，并配合 `host.ts` 的内存 `verifiedFiles` 缓存（在 `clearCache`/`initialize`/缺包异常时递增 epoch 失效）消除逐段重复查库开销。
 
-`registry.ts` 为 `tinytranslate` 声明 `batchSize: 4`，`translateApi.ts` 据此放行前端队列并发至 4 以消除 IPC 空窗并向后台供料。后台 `tinyTranslateHost` 按 `[batchKey, src, tgt, ctrlMask, beam, priority]` 严格隔离文档、语对与优先级做机会式短段微批（Worker 忙时队列自然攒批、空闲首批开 15ms 聚合窗）：网页最佳参数为 `batchSize=4 / maxChars=160 / maxItemChars=80`（`beam=2`），字幕为 `2 / 160 / 80`（`beam=1`）；测试、输入框、交互/当前字幕以及超长或含换行的段落零延迟直通单译。批内采用 `nl_html` 协议（纯文本以 `\n` 拼接走 `is_html=false`；含扁平 `⟦n⟧` 的混合批重写为段级 `<a href="m{segIdx}_{id}">` 后以 `\n` 拼接走 `is_html=true`），拆回严校验行数、非空与标签栈；校验失败时批长 `≥4` 先二分重试，否则逐段降级单译。待发或推理中单条取消仅拒绝自身不伤同批兄弟段，仅当整批全部取消时才向 Offscreen 发送 `cancel`。
+`registry.ts` 为 `tinytranslate` 声明 `batchSize: 4`，`translateApi.ts` 据此放行前端队列并发至 `4 × 槽数` 以消除 IPC 空窗并向后台供料。后台 `tinyTranslateHost` 按 `[batchKey, src, tgt, ctrlMask, beam, priority]` 严格隔离文档、语对与优先级做机会式短段微批（Worker 忙时队列自然攒批、空闲首批开 15ms 聚合窗）：网页参数为 `batchSize=4 / maxChars=160 / maxItemChars=80`，字幕为 `2 / 160 / 80`。普通短段与字幕用 `beam=1`，交互、当前焦点、输入、测试及超过 80 字符的正文用 `beam=2`。测试、输入框、交互/当前字幕以及超长或含换行的段落零延迟直通单译。批内采用 `nl_html` 协议（纯文本以 `\n` 拼接走 `is_html=false`；含扁平 `⟦n⟧` 的混合批重写为段级 `<a href="m{segIdx}_{id}">` 后以 `\n` 拼接走 `is_html=true`），拆回严校验行数、非空与标签栈；校验失败时批长 `≥4` 先二分重试，否则逐段降级单译。待发或推理中单条取消仅拒绝自身不伤同批兄弟段，仅当整批全部取消时才向 Offscreen 发送 `cancel`。
 
-由于引擎不内置源语检测，后台 `lang.ts` 复用 `detectTextLanguage` 并在短文本无确定结果时用文字种类兜底，覆盖 82 语白名单与繁简地区 `ctrlMask`；`markup.ts` 将扁平 `⟦n⟧…⟦/n⟧` 桥接为引擎原生 `is_html` 锚点槽位并在嵌套、超 16 槽或含 `<`/`>` 时自动降级按段纯文本翻译，确保零 HTML 泄漏。缓存键通过 `TINYTRANSLATE_CACHE_VERSION`（`ttpack03-v1`）与模型格式绑定。
+由于引擎不内置源语检测，后台 `lang.ts` 复用 `detectTextLanguage` 并在短文本无确定结果时用文字种类兜底，覆盖 82 语白名单与繁简地区 `ctrlMask`；`markup.ts` 将扁平 `⟦n⟧…⟦/n⟧` 桥接为引擎原生 `is_html` 锚点槽位并在嵌套、超 16 槽或含 `<`/`>` 时自动降级按段纯文本翻译，确保零 HTML 泄漏。缓存键通过 `TINYTRANSLATE_CACHE_VERSION`（`ttpack03-v1`）与模型格式绑定，另按 beam 隔离。

@@ -1,3 +1,4 @@
+import { workerCount } from './tinytranslate/policy';
 import { customModelString, services } from "../config/option";
 import type { Config } from "../config/model";
 import type { ChromeTranslationEngine } from "./chrome-ai-types";
@@ -24,6 +25,7 @@ export interface Provider {
     models?: string[];
     needs: Need[];
     bilingualOnly?: boolean;
+    workers?: () => number;
     batchSize?: number;  // 单次请求可合并的段数上限；声明后队列会放行对应并发以便微批处理
 }
 
@@ -32,7 +34,7 @@ export const PROVIDERS: Provider[] = [
     {name: services.microsoft, kind: "machine", needs: [], batchSize: 30},
     {name: services.google, kind: "machine", needs: [], bilingualOnly: true, batchSize: 15},
     {name: services.chromeTranslator, kind: "machine", needs: ["nativeAI"]},
-    {name: services.tinytranslate, kind: "machine", needs: ["localModel"], batchSize: 4},
+    {name: services.tinytranslate, kind: "machine", needs: ["localModel"], batchSize: 4, workers: workerCount},
     // 提示词固定、无令牌和模型配置，按机器翻译归类
     {name: services.chromeGemma, kind: "machine", needs: ["nativeAI"]},
 

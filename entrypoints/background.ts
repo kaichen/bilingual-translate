@@ -1,3 +1,4 @@
+import { decodeBeam } from './providers/tinytranslate/policy';
 import {_service} from "@/entrypoints/providers/service";
 import { config, configReady, configAvailable, savePreferences } from './config/store';
 import { pagePreferences } from './config/config';
@@ -69,8 +70,9 @@ async function translate(message: TranslateRequest, owner: string, site?: string
     try {
         const priority = purpose === 'input' || purpose === 'test' ? 'interactive' : message.priority;
         const task = providerTask(config, service, origin, owner, purpose, controller.signal, onDevice ? timeout : budget, priority);
+        const beam = servicesType.isLocalModel(service) ? decodeBeam(origin, purpose, priority) : undefined;
         const ticket = site && config.useCache && message.useCache && (purpose === 'page' || purpose === 'subtitle')
-            ? cache.ticket(site, buildKey(origin, { ...config, service })) : undefined;
+            ? cache.ticket(site, buildKey(origin, { ...config, service, beam })) : undefined;
         if (ticket) {
             const cached = await cache.get(ticket);
             controller.signal.throwIfAborted();
@@ -199,6 +201,9 @@ export default defineBackground({
                     case 'savePreferences': {
                         if (!isExtensionPage(sender)) throw new Error('设置只能由扩展页面修改');
                         const saved = await savePreferences(message.patch, message.expectedRoute);
+                        if (servicesType.isLocalModel(saved.service) && message.patch.service) {
+                            void tinyTranslateHost.warmup(localModelSettings(saved)).catch(() => {});
+                        }
                         await notifyPages().catch(() => {});
                         return { success: true, config: saved };
                     }
@@ -227,6 +232,7 @@ export default defineBackground({
                     case 'initializeLocalModel': {
                         if (!isExtensionPage(sender)) throw new Error('本地模型只能由扩展页面下载');
                         await tinyTranslateHost.initialize(message.settings);
+                        if (servicesType.isLocalModel(config.service)) void tinyTranslateHost.warmup(message.settings).catch(() => {});
                         return { success: true };
                     }
                     case 'clearLocalModelCache': {

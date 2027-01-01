@@ -153,22 +153,34 @@ describe('Chrome 翻译管线', () => {
         await Promise.all([n1Rejected, n2Rejected]);
     });
 
-    it('tinytranslate 队列并发放行 4 个在途请求以便后台微批供料', async () => {
+    it('同一短句的交互请求与普通请求独立推理', async () => {
+        config.service = services.tinytranslate;
+        send.mockResolvedValueOnce({ success: true, result: '快译' })
+            .mockResolvedValueOnce({ success: true, result: '精译' });
+        const requests = [
+            translateText('Open settings', '', { priority: 'visible' }),
+            translateText('Open settings', '', { priority: 'interactive' }),
+        ];
+        expect(await Promise.all(requests)).toEqual(['快译', '精译']);
+    });
+
+    it('tinytranslate 队列并发按三槽放行 12 个在途请求以便后台微批供料', async () => {
+        vi.stubGlobal('navigator', { hardwareConcurrency: 8 });
         config.service = services.tinytranslate;
         const resolvers: Array<(value: unknown) => void> = [];
         send.mockImplementation(() => new Promise(resolve => { resolvers.push(resolve); }));
 
-        const tasks = Array.from({ length: 5 }, (_, i) =>
+        const tasks = Array.from({ length: 13 }, (_, i) =>
             translateText(`Item ${i + 1}`, '', { useCache: false }),
         );
-        expect(send).toHaveBeenCalledTimes(4);
+        expect(send).toHaveBeenCalledTimes(12);
 
         resolvers.shift()!({ success: true, result: '译文 1' });
         expect(await tasks[0]).toBe('译文 1');
-        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(5));
+        await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(13));
 
         resolvers.forEach((resolve, idx) => resolve({ success: true, result: `译文 ${idx + 2}` }));
-        expect(await Promise.all(tasks.slice(1))).toEqual(['译文 2', '译文 3', '译文 4', '译文 5']);
+        expect(await Promise.all(tasks.slice(1))).toEqual(Array.from({ length: 12 }, (_, i) => `译文 ${i + 2}`));
     });
 
     it('关闭缓存后不访问网站存储，也不向后台请求缓存', async () => {

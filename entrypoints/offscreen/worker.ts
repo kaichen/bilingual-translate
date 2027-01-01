@@ -1,3 +1,4 @@
+import { loadThreaded, runHelper, type HelperInit } from './threads';
 import type { WorkerCommand, WorkerEvent } from '../providers/tinytranslate/types';
 
 export const WASM_CANDIDATES = [
@@ -121,10 +122,18 @@ function createMessageChannelYielder(): YieldController {
     };
 }
 
+// 只检查连续重复的尾部。至少 48 字符、8 个周期；保留源文中的合法重复。
+function repeatingTail(text: string): boolean {
+    for (let width = 1; width <= Math.min(48, text.length / 8); width++) {
+        const count = Math.max(8, Math.ceil(48 / width));
+        if (text.endsWith(text.slice(-width).repeat(count))) return true;
+    }
+    return false;
+}
+
 export class TinyTranslateWasmRunner {
     private corePtr = 0;
-    private trPtr = 0;
-    private activePair = '';
+    private readonly pairs = new Map<string, number>();
     private readonly langBufs = new Map<string, Uint8Array>();
     private readonly inBufs = new Map<string, Uint8Array>();
     private readonly outBufs = new Map<string, Uint8Array>();
@@ -163,7 +172,8 @@ export class TinyTranslateWasmRunner {
         const view = this.mem();
         let end = ptr;
         while (end < view.length && view[end] !== 0) end++;
-        return textDecoder.decode(view.subarray(ptr, end));
+        // Chrome 的 TextDecoder 不接受共享内存视图。
+        return textDecoder.decode(view.buffer instanceof ArrayBuffer ? view.subarray(ptr, end) : view.slice(ptr, end));
     }
 
     private putBytes(bytes: Uint8Array): [number, number] {
@@ -210,9 +220,14 @@ export class TinyTranslateWasmRunner {
         else this.outBufs.set(lang, bytes);
     }
 
-    private ensurePair(src: string, tgt: string): void {
+    private ensurePair(src: string, tgt: string): number {
         const key = `${src}->${tgt}`;
-        if (this.activePair === key && this.trPtr) return;
+        const cached = this.pairs.get(key);
+        if (cached) {
+            this.pairs.delete(key);
+            this.pairs.set(key, cached);
+            return cached;
+        }
         if (!this.corePtr) throw new Error('核心模型 core.ttpack 尚未加载');
 
         const srcLang = this.langBufs.get(src);
@@ -223,10 +238,10 @@ export class TinyTranslateWasmRunner {
             throw new Error(`缺少语言包（${key}）`);
         }
 
-        if (this.trPtr) {
-            this.exports.tinytranslate_free(this.trPtr);
-            this.trPtr = 0;
-            this.activePair = '';
+        if (this.pairs.size >= 3) {
+            const [oldest, ptr] = this.pairs.entries().next().value!;
+            this.pairs.delete(oldest);
+            this.exports.tinytranslate_free(ptr);
         }
 
         const a = this.putBytes(srcLang);
@@ -248,8 +263,8 @@ export class TinyTranslateWasmRunner {
                 const reason = err ? this.readCString(err) : '';
                 throw new Error(reason || `加载翻译模型 ${key} 失败`);
             }
-            this.trPtr = tr;
-            this.activePair = key;
+            this.pairs.set(key, tr);
+            return tr;
         } finally {
             this.freeBuf(a);
             this.freeBuf(b);
@@ -275,7 +290,7 @@ export class TinyTranslateWasmRunner {
         if (this.cancelledIds.delete(req.id)) {
             return { cancelled: true };
         }
-        this.ensurePair(req.src, req.tgt);
+        const trPtr = this.ensurePair(req.src, req.tgt);
 
         const utf8 = textEncoder.encode(req.text);
         const input = this.putBytes(utf8);
@@ -285,7 +300,7 @@ export class TinyTranslateWasmRunner {
                 return { cancelled: true };
             }
             const stream = this.exports.tinytranslate_stream_new(
-                this.trPtr,
+                trPtr,
                 input[0],
                 input[1],
                 req.isHtml ? 1 : 0,
@@ -295,6 +310,7 @@ export class TinyTranslateWasmRunner {
             if (!stream) {
                 throw new Error('无法创建 TinyTranslate 翻译流');
             }
+            let lastSample: string | undefined;
             let lastPtr = 0;
             let steps = 0;
             let lastYieldAt = performance.now();
@@ -311,13 +327,20 @@ export class TinyTranslateWasmRunner {
                     if (!ptr) break;
                     lastPtr = ptr;
                     steps++;
+                    if (steps >= 48 && steps % 16 === 0) {
+                        const partial = this.readCString(ptr);
+                        if (partial === lastSample || (repeatingTail(partial) && !repeatingTail(req.text))) {
+                            throw new Error('TinyTranslate 检测到异常复读，已停止翻译');
+                        }
+                        lastSample = partial;
+                    }
                     const now = performance.now();
                     if (now - lastYieldAt >= this.yieldSliceMs) {
                         await this.yieldTurn();
                         lastYieldAt = performance.now();
                     }
                 }
-                // 循环内只记指针，自然结束后、释放 stream 之前解码一次，避免每步重复 UTF-8 解码与释放后读取；
+                // 短句仅记指针，自然结束后、释放 stream 之前解码一次，避免每步重复 UTF-8 解码与释放后读取；
                 // readCString 内部会重新调用 this.mem()，免疫解码期间的 WASM memory grow。
                 text = lastPtr ? this.readCString(lastPtr) : '';
             } finally {
@@ -331,15 +354,12 @@ export class TinyTranslateWasmRunner {
     }
 
     dispose(): void {
-        if (this.trPtr) {
-            this.exports.tinytranslate_free(this.trPtr);
-            this.trPtr = 0;
-        }
+        for (const ptr of this.pairs.values()) this.exports.tinytranslate_free(ptr);
+        this.pairs.clear();
         if (this.corePtr) {
             this.exports.tinytranslate_core_free(this.corePtr);
             this.corePtr = 0;
         }
-        this.activePair = '';
         this.langBufs.clear();
         this.inBufs.clear();
         this.outBufs.clear();
@@ -359,10 +379,16 @@ if (isDedicatedWorker) {
     let runner: TinyTranslateWasmRunner | null = null;
     const post = (msg: WorkerEvent) => self.postMessage(msg);
 
-    self.onmessage = async (event: MessageEvent<WorkerCommand>) => {
+    self.onmessage = async (event: MessageEvent<WorkerCommand | HelperInit>) => {
         const msg = event.data;
         try {
-            if (msg.type === 'init') {
+            if (msg.type === 'helper') {
+                runHelper(msg);
+            } else if (msg.type === 'init' && msg.threads && msg.threads > 1) {
+                const wasm = await loadThreaded(resolveWasmUrl('wasm/tinytranslate-mt-relaxed.wasm'), msg.threads);
+                runner = new TinyTranslateWasmRunner(wasm);
+                post({ type: 'ready', variant: 'mt-relaxed' });
+            } else if (msg.type === 'init') {
                 const picked = await pickCompatibleWasm();
                 const module = await WebAssembly.compile(picked.bytes);
                 const instance = await WebAssembly.instantiate(module, {});

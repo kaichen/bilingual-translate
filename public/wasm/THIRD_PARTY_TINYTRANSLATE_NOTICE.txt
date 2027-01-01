@@ -1,7 +1,7 @@
 Third-Party Software Notice: tinytranslate
 ============================================
 
-Component:        tinytranslate (single-threaded WebAssembly builds)
+Component:        tinytranslate (single- and multi-threaded WebAssembly builds)
 Upstream Repo:    https://github.com/dkaraush/tinytranslate
 Commit SHA:       7a5531ca12c0712394664dd7dc9f94d888c9a6c5
 Crate Version:    0.2.0
@@ -17,7 +17,10 @@ Vendored Files (unmodified precompiled outputs from upstream web/)
 - tinytranslate-scalar.wasm   (447,901 bytes, -simd128,-relaxed-simd)
   SHA-256: edc9b3c8c5455000eca1e0b358c47c80126ef036eb18aa52fdb734df96e609a1
 
-Note: Multi-threaded WebAssembly builds (*-mt*.wasm) and model weight files
+- tinytranslate-mt-relaxed.wasm (604,209 bytes, +atomics,+simd128,+relaxed-simd)
+  SHA-256: 8164399a415d69a4a72b457e0f42329dd536d633cd59e0a050c0fd305b6a4081
+
+Note: Model weight files
 (models/) are NOT bundled in this extension. Model packs are downloaded on
 demand from https://dkaraush.github.io/tinytranslate/models/ and stored
 locally in the browser's IndexedDB.

@@ -8,6 +8,7 @@ export const TINYTRANSLATE_CACHE_VERSION = 'ttpack03-v1';
 
 export interface CacheKeyParams {
     service: string;
+    beam?: number;
     model: Record<string, string>;
     customModel: Record<string, string>;
     to: string;
@@ -39,7 +40,7 @@ export function buildKey(message: string, c: CacheKeyParams): string {
     const version = engine === 'prompt'
         ? CHROME_PROMPT_VERSION
         : servicesType.isLocalModel(service)
-            ? TINYTRANSLATE_CACHE_VERSION
+            ? `${TINYTRANSLATE_CACHE_VERSION}-b${c.beam ?? 2}`
             : engine;
     const model = c.model[service] === customModelString ? c.customModel[service] : c.model[service];
     const endpoint = servicesType.useCustomUrl.has(service) ? c.custom : c.proxy?.[service] || urls[service];

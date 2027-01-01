@@ -7,9 +7,17 @@ import { isolated } from '../language/holdout.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '../../.agents/out/language-v3');
 
+function diagnostic(name, file, digest, seed) {
+    const bytes = readFileSync(resolve(ROOT, 'open', file));
+    assert.equal(hash(bytes), digest);
+    const rows = bytes.toString().trimEnd().split('\n').map((s, i) => ({...JSON.parse(s), id: name + '-' + i}));
+    return isolated(rows, name, seed);
+}
+
 export function office(seed = 6201) {
-    const bytes = readFileSync(resolve(ROOT, 'open/lo.jsonl'));
-    assert.equal(hash(bytes), 'd9f9895563095a2873269aa3034070d801657c2691df7839e88e6ef6f700c725');
-    const rows = bytes.toString().trimEnd().split('\n').map((s, i) => ({...JSON.parse(s), id: 'office-' + i}));
-    return isolated(rows, 'office', seed);
+    return diagnostic('office', 'lo.jsonl', 'd9f9895563095a2873269aa3034070d801657c2691df7839e88e6ef6f700c725', seed);
+}
+
+export function editor(seed = 6202) {
+    return diagnostic('editor', 'editor.jsonl', 'b1c9763c7370727eee5f8160c0dcdae5009f77bc7ad70569f1509392de35b3e6', seed);
 }

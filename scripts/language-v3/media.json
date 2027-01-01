@@ -1,0 +1,22 @@
+{
+  "totem.tar.xz": {
+    "url": "https://download.gnome.org/sources/totem/43/totem-43.2.tar.xz",
+    "sha256": "0b007d30fbb93b95a604f14848a497f57fc333a75c2e638a249972e99c01e6a4"
+  },
+  "rhythmbox.tar.xz": {
+    "url": "https://download.gnome.org/sources/rhythmbox/3.4/rhythmbox-3.4.9.tar.xz",
+    "sha256": "e42291a18df7a21ffe6b352bf73f05d7e298bb4e05bce5967f98ee8cee4408f1"
+  },
+  "pitivi.tar.xz": {
+    "url": "https://download.gnome.org/sources/pitivi/2023/pitivi-2023.03.tar.xz",
+    "sha256": "3d7d4e14479abea30fbc5eb5dc12a0c7012bc6a5b686ec3a990c68f18a414bf3"
+  },
+  "brasero.tar.xz": {
+    "url": "https://download.gnome.org/sources/brasero/3.12/brasero-3.12.3.tar.xz",
+    "sha256": "87749eae33a141207d1b00be233b6d8045982ed3249ed4b98dae1f3a975fea15"
+  },
+  "kdenlive.tar.xz": {
+    "url": "https://download.kde.org/Attic/release-service/24.12.3/src/kdenlive-24.12.3.tar.xz",
+    "sha256": "449c7e53d9501f434b955f228dcb29f3cb42642c41b053dd8e4cd30b8861843e"
+  }
+}

@@ -39,3 +39,9 @@ agent-python -B -m unittest discover -s scripts/language-v3 -v
 用 [LibreOffice 26.2.2.2](https://download.documentfoundation.org/libreoffice/src/26.2.2/) 的翻译源包检查界面文案跨软件表现。只作开放诊断，不参与拟合或替换主验收组。安装 GNU gettext 后运行 `agent-python -B scripts/language-v3/locale_data.py --fetch`。同样按整组排除与旧分区和 KDE4 重合的文本，保留 12,408 组共 124,628 条。原文与归档只保留在本地。
 
 用 `validation.mjs` 的 `office()` 生成固定偏好。B0 漏译 1,217/69,144，同语多送 8,633/30,376，范围外送译 15,418/25,108。v2 相应为 166、3,437、699。
+
+## 媒体文案
+
+接着运行 `agent-python -B scripts/language-v3/media.py --fetch`。从 [Kdenlive](https://download.kde.org/Attic/release-service/24.12.3/src/) 单独保留 2,064 组、19,037 条开放诊断样本。用 [Totem](https://download.gnome.org/sources/totem/43/)、[Rhythmbox](https://download.gnome.org/sources/rhythmbox/3.4/)、[Pitivi](https://download.gnome.org/sources/pitivi/2023/)、[Brasero](https://download.gnome.org/sources/brasero/3.12/) 本地化贡献者的消息训练。按[固定版本](media.json)提取译文，排除重复的文本和原文组后得到 1,535 组、13,923 条。四个新增分区都由 `test_training.py` 检查。
+
+用 `validation.mjs` 的 `editor()` 生成固定偏好。B0 漏译 207/10,467，同语多送 1,637/4,584，范围外送译 3,018/3,986。v2 相应为 12、572、78。

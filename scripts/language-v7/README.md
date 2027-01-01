@@ -46,3 +46,14 @@ PUD 共 397 个互斥编号组。已知百科各 11 种语言，未见项目在�
 ### 开放文章
 
 `agent-python -B scripts/language-v7/open_context.py` 为 v4 和 v5 补充开放组的 102,842 篇独立文章提取相同的首段与邻段。校验开放分区原有版本、文章标识和正文。与历史、其他分区原文或邻段重合时仅排除相应的邻段。封存语料仅用于摘要验证和排重。81,676 篇保留至少一段可用上下文。[四组开放摘要](open.json)单独锁定。
+
+## DOM 验证
+
+[文章适配器](article-dom.mjs) 使用生产的 `captureSegment`，只处理同一 article 内的独立段落。排除导航、页眉页脚、侧栏、嵌套文章、引文、隐藏和已译区域。相同距离取前段。回填前复查可见段落、节点身份与顺序。生产入口未接入这个实验适配器。
+
+```sh
+mise exec -- pnpm exec node --test scripts/language-v7/article-dom.test.mjs
+mise exec -- pnpm exec node scripts/language-v7/check-article.mjs
+```
+
+Chrome 159.0.8154.113 在离线夹具中只发送当前段一次。链接身份保留，撤销恢复原 DOM，飞行期间隐藏邻段后丢弃旧响应。100 次预热后测 1,000 次，采集 p99 为 200 微秒。此数值单列，不能代替推断耗时或代表复杂网页的布局成本。语料正文来自公开文本快照，无法从快照恢复原站所有样式、折叠状态或脚本。

@@ -1,0 +1,50 @@
+{
+  "nautilus.tar.xz": {
+    "url": "https://ftp.debian.org/debian/pool/main/n/nautilus/nautilus_51.0.1.orig.tar.xz",
+    "sha256": "a00db908fd65026cbd5dc634e12d189de8eba2b03f105d2425341768a5ee92fb"
+  },
+  "gnome-software.tar.xz": {
+    "url": "https://ftp.debian.org/debian/pool/main/g/gnome-software/gnome-software_51.1.orig.tar.xz",
+    "sha256": "6501b1d7e499bfb8009f08efa3339ca6369bc38ee335cc3dfb67da7b2ab71289"
+  },
+  "en.conllu": {
+    "url": "repos/UniversalDependencies/UD_English-PUD/git/blobs/1084ad317d3ace3211c00f5217ee86bcd3198dad",
+    "sha256": "d6dfadd37e944baad72cec02020c177a5b8f13f0451a16137cb1885e8813aa1f"
+  },
+  "fr.conllu": {
+    "url": "repos/UniversalDependencies/UD_French-PUD/git/blobs/08823458e85d6d15376d7aa6c57f742f2479aa8e",
+    "sha256": "793540702db111d2bfe04f846edddb23e7a2a432294fe17cb612dd795fb0301f"
+  },
+  "de.conllu": {
+    "url": "repos/UniversalDependencies/UD_German-PUD/git/blobs/4d6d1270d2cb8951738122cd847b99f1b8e8a69a",
+    "sha256": "a530bdb50349bbd7c13706b6a759a9d73e8f514fff41fbf27149e914b0c3e723"
+  },
+  "es.conllu": {
+    "url": "repos/UniversalDependencies/UD_Spanish-PUD/git/blobs/700392ea1e3270a870cd87c23ec78d2d6be982b2",
+    "sha256": "71d9844c57073f6ba466d2afd7e446b72be344507bc63ac5c709287e7c06dc9f"
+  },
+  "it.conllu": {
+    "url": "repos/UniversalDependencies/UD_Italian-PUD/git/blobs/2bd61e0bcf152df2f1e67cc1d2b64b3febfb132c",
+    "sha256": "ad5d302bdfd05194155d9ad43dc54c3cb915076d66b3eb6ef33eca9a11f1372a"
+  },
+  "pt.conllu": {
+    "url": "repos/UniversalDependencies/UD_Portuguese-PUD/git/blobs/88259e67430420f7c8c651477df1a130a8f0078f",
+    "sha256": "e2bd4012a3d0e17dc7ba5d699dd17e05f57986901bb24df07bd0a271cf23178c"
+  },
+  "ru.conllu": {
+    "url": "repos/UniversalDependencies/UD_Russian-PUD/git/blobs/fab9f9320701fdda0d0ca00b68cb8d0ffdb9a40d",
+    "sha256": "91a755eb4296451472cc9dd54fcb3b77e33d91378a50a2fd29360b8c94bc4c33"
+  },
+  "ja.conllu": {
+    "url": "repos/UniversalDependencies/UD_Japanese-PUD/git/blobs/8c54e3ba629c1f803cc11f0da493c21687567b0c",
+    "sha256": "bcf4ecf12eefa0365a2e5c2b6540cc682b43fe429ad36cc95a6a3cec0f60d41b"
+  },
+  "ko.conllu": {
+    "url": "repos/UniversalDependencies/UD_Korean-PUD/git/blobs/a83d5f8366bdd2bf488b0c6489b1b5403f55bf84",
+    "sha256": "55f9c8d465400e070664c5319091d31ce35a16ec220b0bebc5e3c9b12f530948"
+  },
+  "zh.conllu": {
+    "url": "repos/UniversalDependencies/UD_Chinese-PUD/git/blobs/126a653c0bc55838f07e86183bae7842001d06f5",
+    "sha256": "e12582af2e2bbc2e27155ca7dc12b6fc4a037dbc716e1f805d67e34ffb2596b3"
+  }
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "tinytranslate-blood"
+    src: "src"
+    entry: "tinytranslate.root"
+    caps: [.Fs, .Env, .Stdio, .Clock]
+    ffi: Ffi { symbols: ["tinytranslate_*"] }
+}

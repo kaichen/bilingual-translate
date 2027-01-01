@@ -1,0 +1,663 @@
+/// Complete 14-layer Encoder + 5-tap depth mixer + 8-layer GQA Decoder for TinyTranslate.
+/// All tensor references are flattened into layer structs at load time for zero-lookup inference.
+namespace tinytranslate
+
+pub const ARCH_VOCAB: u32 = 24576
+pub const ARCH_EMB: u64 = 256
+pub const ARCH_DIM: u64 = 640
+pub const ARCH_FF: u64 = 1600
+pub const ARCH_ENC_LAYERS: u64 = 14
+pub const ARCH_DEC_LAYERS: u64 = 8
+pub const ARCH_SHARED_ENC: u64 = 10
+pub const ARCH_SHARED_DEC: u64 = 5
+pub const ARCH_HEADS: u64 = 10
+pub const ARCH_DEC_SELF_KV: u64 = 5
+pub const ARCH_HEAD_DIM: u64 = 64
+pub const ARCH_LIMIT: u64 = 512
+pub const ARCH_TAPS: u64 = 5
+pub const ARCH_RANK: u64 = 128
+
+pub struct AttnWeights {
+    pub q_proj: Tensor
+    pub k_proj: Tensor
+    pub v_proj: Tensor
+    pub o_proj: Tensor
+    pub q_norm: Vec<f32>
+    pub k_norm: Vec<f32>
+}
+
+pub struct LoraWeights {
+    pub present: bool
+    pub norm: Vec<f32>
+    pub down: Tensor
+    pub up: Tensor
+}
+
+pub struct EncLayerWeights {
+    pub norm1: Vec<f32>
+    pub norm2: Vec<f32>
+    pub self_attn: AttnWeights
+    pub w_gate: Tensor
+    pub w_up: Tensor
+    pub w_down: Tensor
+    pub lora: LoraWeights
+}
+
+pub struct DecLayerWeights {
+    pub norm1: Vec<f32>
+    pub norm2: Vec<f32>
+    pub norm3: Vec<f32>
+    pub self_attn: AttnWeights
+    pub cross_attn: AttnWeights
+    pub w_gate: Tensor
+    pub w_up: Tensor
+    pub w_down: Tensor
+    pub lora: LoraWeights
+}
+
+pub struct SharedCore {
+    pub enc_shared: Vec<EncLayerWeights>
+    pub dec_shared: Vec<DecLayerWeights>
+}
+
+priv fn take_tensor(mut map: Map<str, Tensor>, name: str) -> Tensor fails { ParseError } {
+    if map.remove(name) is .Some(t) {
+        t
+    } else {
+        fail ParseError { message: "Missing tensor: $name" }
+    }
+}
+
+priv fn take_vec_f32(mut map: Map<str, Tensor>, name: str) -> Vec<f32> fails { ParseError } {
+    let t = take_tensor(mut map, name)?
+    if t.kind != KIND_DENSE_F32 {
+        fail ParseError { message: "Expected DenseF32 tensor: $name" }
+    }
+    t.data_f32
+}
+
+priv fn empty_tensor() -> Tensor {
+    Tensor {
+        name: "",
+        kind: KIND_DENSE_F32,
+        group: 0u32,
+        rows: 0u32,
+        cols: 0u32,
+        data_f32: Vec.new(),
+        scales: Vec.new(),
+        qbytes: Vec.new(),
+        lut_i8: [0u8; 16],
+    }
+}
+
+priv fn empty_lora() -> LoraWeights {
+    LoraWeights {
+        present: false,
+        norm: Vec.new(),
+        down: empty_tensor(),
+        up: empty_tensor(),
+    }
+}
+
+priv fn take_attn(mut map: Map<str, Tensor>, prefix: str) -> AttnWeights fails { ParseError } {
+    let q_proj = take_tensor(mut map, "$prefix.q_proj.weight")?
+    let k_proj = take_tensor(mut map, "$prefix.k_proj.weight")?
+    let v_proj = take_tensor(mut map, "$prefix.v_proj.weight")?
+    let o_proj = take_tensor(mut map, "$prefix.o_proj.weight")?
+    let q_norm = take_vec_f32(mut map, "$prefix.q_norm.weight")?
+    let k_norm = take_vec_f32(mut map, "$prefix.k_norm.weight")?
+    AttnWeights { q_proj: q_proj, k_proj: k_proj, v_proj: v_proj, o_proj: o_proj, q_norm: q_norm, k_norm: k_norm }
+}
+
+priv fn clone_tensor(t: Tensor) -> Tensor {
+    Tensor {
+        name: t.name.clone(),
+        kind: t.kind,
+        group: t.group,
+        rows: t.rows,
+        cols: t.cols,
+        data_f32: t.data_f32.clone(),
+        scales: t.scales.clone(),
+        qbytes: t.qbytes.clone(),
+        lut_i8: t.lut_i8,
+    }
+}
+
+priv fn clone_attn(a: AttnWeights) -> AttnWeights {
+    AttnWeights {
+        q_proj: clone_tensor(a.q_proj),
+        k_proj: clone_tensor(a.k_proj),
+        v_proj: clone_tensor(a.v_proj),
+        o_proj: clone_tensor(a.o_proj),
+        q_norm: a.q_norm.clone(),
+        k_norm: a.k_norm.clone(),
+    }
+}
+
+priv fn clone_enc_layer(l: EncLayerWeights) -> EncLayerWeights {
+    EncLayerWeights {
+        norm1: l.norm1.clone(),
+        norm2: l.norm2.clone(),
+        self_attn: clone_attn(l.self_attn),
+        w_gate: clone_tensor(l.w_gate),
+        w_up: clone_tensor(l.w_up),
+        w_down: clone_tensor(l.w_down),
+        lora: empty_lora(),
+    }
+}
+
+priv fn clone_dec_layer(l: DecLayerWeights) -> DecLayerWeights {
+    DecLayerWeights {
+        norm1: l.norm1.clone(),
+        norm2: l.norm2.clone(),
+        norm3: l.norm3.clone(),
+        self_attn: clone_attn(l.self_attn),
+        cross_attn: clone_attn(l.cross_attn),
+        w_gate: clone_tensor(l.w_gate),
+        w_up: clone_tensor(l.w_up),
+        w_down: clone_tensor(l.w_down),
+        lora: empty_lora(),
+    }
+}
+
+pub fn SharedCore.from_bytes(buf: [u8]) -> SharedCore fails { ParseError } {
+    let f16_tbl = build_f16_table()
+    let pack = parse_pack(buf, f16_tbl)?
+    if pack.kind != PACK_CORE || pack.enc != 14u16 || pack.dec != 8u16 || pack.dim != 640u32 {
+        fail ParseError { message: "Unsupported core.ttpack architecture" }
+    }
+    let map = pack.tensors
+    let enc_shared: Vec<EncLayerWeights> = Vec.new()
+    for si in 0u64..ARCH_SHARED_ENC {
+        let li = si + 4u64
+        let pfx = "enc_layers.$li"
+        let sa = take_attn(mut map, "$pfx.self_attn")?
+        let wg = take_tensor(mut map, "$pfx.ffn.w_gate.weight")?
+        let wu = take_tensor(mut map, "$pfx.ffn.w_up.weight")?
+        let wd = take_tensor(mut map, "$pfx.ffn.w_down.weight")?
+        enc_shared.push(EncLayerWeights {
+            norm1: Vec.new(),
+            norm2: Vec.new(),
+            self_attn: sa,
+            w_gate: wg,
+            w_up: wu,
+            w_down: wd,
+            lora: empty_lora(),
+        })
+    }
+    let dec_shared: Vec<DecLayerWeights> = Vec.new()
+    for si in 0u64..ARCH_SHARED_DEC {
+        let pfx = "dec_layers.$si"
+        let sa = take_attn(mut map, "$pfx.self_attn")?
+        let ca = take_attn(mut map, "$pfx.cross_attn")?
+        let wg = take_tensor(mut map, "$pfx.ffn.w_gate.weight")?
+        let wu = take_tensor(mut map, "$pfx.ffn.w_up.weight")?
+        let wd = take_tensor(mut map, "$pfx.ffn.w_down.weight")?
+        dec_shared.push(DecLayerWeights {
+            norm1: Vec.new(),
+            norm2: Vec.new(),
+            norm3: Vec.new(),
+            self_attn: sa,
+            cross_attn: ca,
+            w_gate: wg,
+            w_up: wu,
+            w_down: wd,
+            lora: empty_lora(),
+        })
+    }
+    SharedCore { enc_shared: enc_shared, dec_shared: dec_shared }
+}
+
+pub struct Translator {
+    pub src_tok: Tokenizer
+    pub tgt_tok: Tokenizer
+    pub src_emb: Tensor
+    pub src_emb_in: Tensor
+    pub tgt_emb: Tensor
+    pub tgt_emb_in: Tensor
+    pub tgt_emb_out: Tensor
+    pub enc_layers: Vec<EncLayerWeights>
+    pub dec_layers: Vec<DecLayerWeights>
+    pub enc_final_norm: Vec<f32>
+    pub dec_final_norm: Vec<f32>
+    pub depth_logits: Vec<f32>
+    pub dec_ctrl_emb: Vec<f32>
+    pub dec_ctrl_layer_emb: Vec<f32>
+    pub rope: RopeTable
+    pub limit: u64
+}
+
+pub fn Translator.from_shared_and_bytes(
+    core: SharedCore,
+    src_lang_buf: [u8],
+    enc_buf: [u8],
+    tgt_lang_buf: [u8],
+    dec_buf: [u8],
+) -> Translator fails { ParseError } {
+    let f16_tbl = build_f16_table()
+    let src_pack = parse_pack(src_lang_buf, f16_tbl)?
+    let enc_pack = parse_pack(enc_buf, f16_tbl)?
+    let tgt_pack = parse_pack(tgt_lang_buf, f16_tbl)?
+    let dec_pack = parse_pack(dec_buf, f16_tbl)?
+
+    let src_tok = Tokenizer.new(move src_pack.pieces, move src_pack.scores, src_pack.flags)
+    let tgt_tok = Tokenizer.new(move tgt_pack.pieces, move tgt_pack.scores, tgt_pack.flags)
+
+    let smap = src_pack.tensors
+    let src_emb = take_tensor(mut smap, "token_emb.weight")?
+    let src_emb_in = take_tensor(mut smap, "emb_in_proj.weight")?
+
+    let tmap = tgt_pack.tensors
+    let tgt_emb = take_tensor(mut tmap, "token_emb.weight")?
+    let tgt_emb_in = take_tensor(mut tmap, "emb_in_proj.weight")?
+
+    let emap = enc_pack.tensors
+    let enc_layers: Vec<EncLayerWeights> = Vec.new()
+    for i in 0u64..ARCH_ENC_LAYERS {
+        if i < 4u64 {
+            let pfx = "enc_layers.$i"
+            let n1 = take_vec_f32(mut emap, "$pfx.norm1.weight")?
+            let n2 = take_vec_f32(mut emap, "$pfx.norm2.weight")?
+            let sa = take_attn(mut emap, "$pfx.self_attn")?
+            let wg = take_tensor(mut emap, "$pfx.ffn.w_gate.weight")?
+            let wu = take_tensor(mut emap, "$pfx.ffn.w_up.weight")?
+            let wd = take_tensor(mut emap, "$pfx.ffn.w_down.weight")?
+            enc_layers.push(EncLayerWeights {
+                norm1: n1,
+                norm2: n2,
+                self_attn: sa,
+                w_gate: wg,
+                w_up: wu,
+                w_down: wd,
+                lora: empty_lora(),
+            })
+        } else {
+            let si = i - 4u64
+            let base = clone_enc_layer(core.enc_shared[si])
+            let n1 = take_vec_f32(mut emap, "enc_lang_norms.$si.0.weight")?
+            let n2 = take_vec_f32(mut emap, "enc_lang_norms.$si.1.weight")?
+            let ln = take_vec_f32(mut emap, "enc_lang_loras.$si.norm.weight")?
+            let ld = take_tensor(mut emap, "enc_lang_loras.$si.down.weight")?
+            let lu = take_tensor(mut emap, "enc_lang_loras.$si.up.weight")?
+            base.norm1 = n1
+            base.norm2 = n2
+            base.lora = LoraWeights { present: true, norm: ln, down: ld, up: lu }
+            enc_layers.push(move base)
+        }
+    }
+    let enc_final_norm = take_vec_f32(mut emap, "enc_final_norm.weight")?
+
+    let dmap = dec_pack.tensors
+    let tgt_emb_out = take_tensor(mut dmap, "emb_out_proj.weight")?
+    let dec_final_norm = take_vec_f32(mut dmap, "dec_final_norm.weight")?
+    let depth_logits = take_vec_f32(mut dmap, "depth_logits")?
+    let dec_ctrl_emb = take_vec_f32(mut dmap, "dec_ctrl_emb")?
+    let dec_ctrl_layer_emb = take_vec_f32(mut dmap, "dec_ctrl_layer_emb")?
+
+    let dec_layers: Vec<DecLayerWeights> = Vec.new()
+    for i in 0u64..ARCH_DEC_LAYERS {
+        if i < ARCH_SHARED_DEC {
+            let base = clone_dec_layer(core.dec_shared[i])
+            let n1 = take_vec_f32(mut dmap, "dec_lang_norms.$i.0.weight")?
+            let n2 = take_vec_f32(mut dmap, "dec_lang_norms.$i.1.weight")?
+            let n3 = take_vec_f32(mut dmap, "dec_lang_norms.$i.2.weight")?
+            let ln = take_vec_f32(mut dmap, "dec_lang_loras.$i.norm.weight")?
+            let ld = take_tensor(mut dmap, "dec_lang_loras.$i.down.weight")?
+            let lu = take_tensor(mut dmap, "dec_lang_loras.$i.up.weight")?
+            base.norm1 = n1
+            base.norm2 = n2
+            base.norm3 = n3
+            base.lora = LoraWeights { present: true, norm: ln, down: ld, up: lu }
+            dec_layers.push(move base)
+        } else {
+            let pfx = "dec_layers.$i"
+            let n1 = take_vec_f32(mut dmap, "$pfx.norm1.weight")?
+            let n2 = take_vec_f32(mut dmap, "$pfx.norm2.weight")?
+            let n3 = take_vec_f32(mut dmap, "$pfx.norm3.weight")?
+            let sa = take_attn(mut dmap, "$pfx.self_attn")?
+            let ca = take_attn(mut dmap, "$pfx.cross_attn")?
+            let wg = take_tensor(mut dmap, "$pfx.ffn.w_gate.weight")?
+            let wu = take_tensor(mut dmap, "$pfx.ffn.w_up.weight")?
+            let wd = take_tensor(mut dmap, "$pfx.ffn.w_down.weight")?
+            dec_layers.push(DecLayerWeights {
+                norm1: n1,
+                norm2: n2,
+                norm3: n3,
+                self_attn: sa,
+                cross_attn: ca,
+                w_gate: wg,
+                w_up: wu,
+                w_down: wd,
+                lora: empty_lora(),
+            })
+        }
+    }
+
+    let limit = src_pack.limit.to_u64()
+    Translator {
+        src_tok: src_tok,
+        tgt_tok: tgt_tok,
+        src_emb: src_emb,
+        src_emb_in: src_emb_in,
+        tgt_emb: tgt_emb,
+        tgt_emb_in: tgt_emb_in,
+        tgt_emb_out: tgt_emb_out,
+        enc_layers: enc_layers,
+        dec_layers: dec_layers,
+        enc_final_norm: enc_final_norm,
+        dec_final_norm: dec_final_norm,
+        depth_logits: depth_logits,
+        dec_ctrl_emb: dec_ctrl_emb,
+        dec_ctrl_layer_emb: dec_ctrl_layer_emb,
+        rope: RopeTable.new(limit),
+        limit: limit,
+    }
+}
+
+/// Preallocated reusable workspace — zero heap allocations inside decode steps.
+pub struct DecodeState {
+    pub enc_len: u64
+    pub pos: u64
+    pub ctrl_mask: u32
+    // Single-token decode buffers
+    pub x: Vec<f32>          // [640]
+    pub h: Vec<f32>          // [640]
+    pub q: Vec<f32>          // [640]
+    pub k_tmp: Vec<f32>      // [640]
+    pub v_tmp: Vec<f32>      // [640]
+    pub attn_out: Vec<f32>   // [640]
+    pub gate: Vec<f32>       // [1600]
+    pub up: Vec<f32>         // [1600]
+    pub scratch: Vec<f32>    // [640]
+    pub emb_buf: Vec<f32>    // [256]
+    pub scores: Vec<f32>     // [512]
+    pub aq_640: ActQuant     // M=1, K=640
+    pub aq_1600: ActQuant    // M=1, K=1600
+    pub aq_256: ActQuant     // M=1, K=256
+    // Precomputed cross-attention KV cache: [8 layers * 10 heads * enc_len * 64]
+    pub cross_k: Vec<f32>
+    pub cross_v: Vec<f32>
+    // Decoder self-attention KV cache: [8 layers * 5 heads * limit * 64]
+    pub self_k: Vec<f32>
+    pub self_v: Vec<f32>
+}
+
+@overflow(wrap)
+priv fn apply_steer(mut dst: [f32], table: [f32], base_row: u64, ctrl_mask: u32) {
+    if ctrl_mask == 0u32 { return }
+    for bit in 0u32..10u32 {
+        if (ctrl_mask & (1u32 << bit)) != 0u32 {
+            let row_off = (base_row + bit.to_u64()) * ARCH_DIM
+            let j: u64 = 0u64
+            while j < ARCH_DIM {
+                let dv = std.simd.f32x4.load_slice(dst, j)
+                let tv = std.simd.f32x4.load_slice(table, row_off + j)
+                std.simd.f32x4.store_slice(dv + tv, mut dst, j)
+                j += 4u64
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+pub fn encode_prompt(tr: Translator, ids: [u32], ctrl_mask: u32) -> DecodeState {
+    let len = ids.len()
+    let dim = ARCH_DIM
+    let ff = ARCH_FF
+    let emb_scale = std.f32.sqrt(dim.to_f32())
+
+    let x: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let h: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let q: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let k_buf: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let v_buf: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let attn_out: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let gate: Vec<f32> = Vec.filled(len * ff, 0.0f32)
+    let up: Vec<f32> = Vec.filled(len * ff, 0.0f32)
+    let scratch: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let emb_all: Vec<f32> = Vec.filled(len * ARCH_EMB, 0.0f32)
+    let q_rot: Vec<f32> = Vec.filled(len * dim, 0.0f32)
+    let k_hm: Vec<f32> = Vec.filled(ARCH_HEADS * len * ARCH_HEAD_DIM, 0.0f32)
+    let v_hm: Vec<f32> = Vec.filled(ARCH_HEADS * len * ARCH_HEAD_DIM, 0.0f32)
+    let taps: Vec<f32> = Vec.filled(ARCH_TAPS * len * dim, 0.0f32)
+    let scores: Vec<f32> = Vec.filled(tr.limit, 0.0f32)
+    let aq_640 = ActQuant.new(len, dim, 64u64)
+    let aq_1600 = ActQuant.new(len, ff, 64u64)
+
+    // Token embedding + emb_in_proj * sqrt(640)
+    for t in 0u64..len {
+        embed_lookup(tr.src_emb, ids[t], mut emb_all, t * ARCH_EMB, 1.0f32)
+    }
+    matmul_dense_f32(emb_all, 0u64, tr.src_emb_in.data_f32, len, dim, ARCH_EMB, mut x, 0u64)
+    for i in 0u64..(len * dim) {
+        x[i] = x[i] * emb_scale
+    }
+
+    let tap_idx: u64 = 0u64
+    for li in 0u64..ARCH_ENC_LAYERS {
+        let layer = tr.enc_layers[li]
+
+        // 1. Self-attention
+        rms_norm_and_quantize(x, 0u64, layer.norm1, len, dim, 64u64, 1.0e-6f32, mut h, mut aq_640)
+        linear_dispatch(h, aq_640, layer.self_attn.q_proj, len, mut q, 0u64)
+        linear_dispatch(h, aq_640, layer.self_attn.k_proj, len, mut k_buf, 0u64)
+        linear_dispatch(h, aq_640, layer.self_attn.v_proj, len, mut v_buf, 0u64)
+
+        // Head norm + RoPE into head-major cache
+        for t in 0u64..len {
+            for hd in 0u64..ARCH_HEADS {
+                let src_o = t * dim + hd * ARCH_HEAD_DIM
+                head_norm_rope(q, src_o, layer.self_attn.q_norm, mut q_rot, src_o, tr.rope, t, true)
+                let kv_o = (hd * len + t) * ARCH_HEAD_DIM
+                head_norm_rope(k_buf, src_o, layer.self_attn.k_norm, mut k_hm, kv_o, tr.rope, t, true)
+                for d in 0u64..ARCH_HEAD_DIM {
+                    v_hm[kv_o + d] = v_buf[src_o + d]
+                }
+            }
+        }
+        for t in 0u64..len {
+            for hd in 0u64..ARCH_HEADS {
+                let qo = t * dim + hd * ARCH_HEAD_DIM
+                let kv_base = hd * len * ARCH_HEAD_DIM
+                attend_one_head(q_rot, qo, k_hm, v_hm, kv_base, len, mut scores, mut attn_out, qo)
+            }
+        }
+        quantize_act(attn_out, len, dim, 64u64, mut aq_640)
+        linear_add(attn_out, aq_640, layer.self_attn.o_proj, len, mut scratch, mut x, 0u64)
+
+        // 2. SwiGLU FFN
+        rms_norm_and_quantize(x, 0u64, layer.norm2, len, dim, 64u64, 1.0e-6f32, mut h, mut aq_640)
+        linear_dispatch(h, aq_640, layer.w_gate, len, mut gate, 0u64)
+        linear_dispatch(h, aq_640, layer.w_up, len, mut up, 0u64)
+        silu_mul_inplace(mut gate, up, len * ff)
+        quantize_act(gate, len, ff, 64u64, mut aq_1600)
+        linear_add(gate, aq_1600, layer.w_down, len, mut scratch, mut x, 0u64)
+
+        // 3. Shared-layer LoRA adapter
+        if layer.lora.present {
+            rms_norm_and_quantize(x, 0u64, layer.lora.norm, len, dim, 64u64, 1.0e-6f32, mut h, mut aq_640)
+            linear_dispatch(h, aq_640, layer.lora.down, len, mut gate, 0u64)
+            silu_inplace(mut gate, len * ARCH_RANK)
+            quantize_act(gate, len, ARCH_RANK, 64u64, mut aq_1600)
+            linear_add(gate, aq_1600, layer.lora.up, len, mut scratch, mut x, 0u64)
+        }
+
+        // 4. Tap check: i + 1 == floor((tap + 1) * 14 / 5)
+        if tap_idx < ARCH_TAPS && (li + 1u64) == ((tap_idx + 1u64) * 14u64) / 5u64 {
+            rms_norm(x, 0u64, tr.enc_final_norm, 0u64, mut taps, tap_idx * len * dim, len, dim, 1.0e-6f32)
+            tap_idx += 1u64
+        }
+    }
+
+    // 5. Mix 5 taps into 8 decoder layers' cross-attention K/V caches (head-major)
+    let cross_stride = ARCH_HEADS * len * ARCH_HEAD_DIM
+    let cross_k: Vec<f32> = Vec.filled(ARCH_DEC_LAYERS * cross_stride, 0.0f32)
+    let cross_v: Vec<f32> = Vec.filled(ARCH_DEC_LAYERS * cross_stride, 0.0f32)
+    let tap_w: [f32; 5] = [0.0f32; 5]
+
+    for di in 0u64..ARCH_DEC_LAYERS {
+        let base_l = di * ARCH_TAPS
+        let mx: f32 = -3.4e38f32
+        for ti in 0u64..ARCH_TAPS {
+            let lv = tr.depth_logits[base_l + ti]
+            if lv > mx { mx = lv }
+        }
+        let den: f32 = 0.0f32
+        for ti in 0u64..ARCH_TAPS {
+            let e = std.f32.exp(tr.depth_logits[base_l + ti] - mx)
+            tap_w[ti] = e
+            den += e
+        }
+        let inv_den = 1.0f32 / den
+        for ti in 0u64..ARCH_TAPS {
+            tap_w[ti] = tap_w[ti] * inv_den
+        }
+        let row_n = len * dim
+        let plane = len * dim
+        for idx in 0u64..row_n {
+            let acc = tap_w[0] * taps[idx]
+                + tap_w[1] * taps[plane + idx]
+                + tap_w[2] * taps[2u64 * plane + idx]
+                + tap_w[3] * taps[3u64 * plane + idx]
+                + tap_w[4] * taps[4u64 * plane + idx]
+            h[idx] = acc
+        }
+        quantize_act(h, len, dim, 64u64, mut aq_640)
+        let dlayer = tr.dec_layers[di]
+        linear_dispatch(h, aq_640, dlayer.cross_attn.k_proj, len, mut k_buf, 0u64)
+        linear_dispatch(h, aq_640, dlayer.cross_attn.v_proj, len, mut v_buf, 0u64)
+        let cbase = di * cross_stride
+        for t in 0u64..len {
+            for hd in 0u64..ARCH_HEADS {
+                let src_o = t * dim + hd * ARCH_HEAD_DIM
+                let kv_o = cbase + (hd * len + t) * ARCH_HEAD_DIM
+                head_norm_rope(k_buf, src_o, dlayer.cross_attn.k_norm, mut cross_k, kv_o, tr.rope, 0u64, false)
+                for d in 0u64..ARCH_HEAD_DIM {
+                    cross_v[kv_o + d] = v_buf[src_o + d]
+                }
+            }
+        }
+    }
+
+    let self_stride = ARCH_DEC_SELF_KV * tr.limit * ARCH_HEAD_DIM
+    DecodeState {
+        enc_len: len,
+        pos: 0u64,
+        ctrl_mask: ctrl_mask,
+        x: Vec.filled(dim, 0.0f32),
+        h: Vec.filled(dim, 0.0f32),
+        q: Vec.filled(dim, 0.0f32),
+        k_tmp: Vec.filled(dim, 0.0f32),
+        v_tmp: Vec.filled(dim, 0.0f32),
+        attn_out: Vec.filled(dim, 0.0f32),
+        gate: Vec.filled(ff, 0.0f32),
+        up: Vec.filled(ff, 0.0f32),
+        scratch: Vec.filled(dim, 0.0f32),
+        emb_buf: Vec.filled(ARCH_EMB, 0.0f32),
+        scores: Vec.filled(tr.limit, 0.0f32),
+        aq_640: ActQuant.new(1u64, dim, 64u64),
+        aq_1600: ActQuant.new(1u64, ff, 64u64),
+        aq_256: ActQuant.new(1u64, ARCH_EMB, 64u64),
+        cross_k: cross_k,
+        cross_v: cross_v,
+        self_k: Vec.filled(ARCH_DEC_LAYERS * self_stride, 0.0f32),
+        self_v: Vec.filled(ARCH_DEC_LAYERS * self_stride, 0.0f32),
+    }
+}
+
+/// Runs one greedy autoregressive decoder step with zero heap allocation.
+@overflow(wrap)
+pub fn decode_step(tr: Translator, mut ds: DecodeState, tok_id: u32) -> u32 {
+    let dim = ARCH_DIM
+    let ff = ARCH_FF
+    let pos = ds.pos
+    if pos >= tr.limit { return EOS_ID }
+    let emb_scale = std.f32.sqrt(dim.to_f32())
+    let self_stride = ARCH_DEC_SELF_KV * tr.limit * ARCH_HEAD_DIM
+    let cross_stride = ARCH_HEADS * ds.enc_len * ARCH_HEAD_DIM
+
+    // Embed target token -> emb_in_proj * sqrt(640)
+    embed_lookup(tr.tgt_emb, tok_id, mut ds.emb_buf, 0u64, 1.0f32)
+    matmul_dense_f32(ds.emb_buf, 0u64, tr.tgt_emb_in.data_f32, 1u64, dim, ARCH_EMB, mut ds.x, 0u64)
+    for j in 0u64..dim {
+        ds.x[j] = ds.x[j] * emb_scale
+    }
+
+    for li in 0u64..ARCH_DEC_LAYERS {
+        // Control token steering before each layer
+        if ds.ctrl_mask != 0u32 {
+            if li == 0u64 {
+                apply_steer(mut ds.x, tr.dec_ctrl_emb, 0u64, ds.ctrl_mask)
+            } else {
+                apply_steer(mut ds.x, tr.dec_ctrl_layer_emb, (li - 1u64) * 10u64, ds.ctrl_mask)
+            }
+        }
+        let layer = tr.dec_layers[li]
+
+        // 1. Causal GQA Self-Attention (10 Q heads / 5 KV heads)
+        rms_norm_and_quantize(ds.x, 0u64, layer.norm1, 1u64, dim, 64u64, 1.0e-6f32, mut ds.h, mut ds.aq_640)
+        linear_dispatch(ds.h, ds.aq_640, layer.self_attn.k_proj, 1u64, mut ds.k_tmp, 0u64)
+        linear_dispatch(ds.h, ds.aq_640, layer.self_attn.v_proj, 1u64, mut ds.v_tmp, 0u64)
+        let sbase = li * self_stride
+        for kvh in 0u64..ARCH_DEC_SELF_KV {
+            let so = kvh * ARCH_HEAD_DIM
+            let kvo = sbase + (kvh * tr.limit + pos) * ARCH_HEAD_DIM
+            head_norm_rope(ds.k_tmp, so, layer.self_attn.k_norm, mut ds.self_k, kvo, tr.rope, pos, true)
+            for d in 0u64..ARCH_HEAD_DIM {
+                ds.self_v[kvo + d] = ds.v_tmp[so + d]
+            }
+        }
+        linear_dispatch(ds.h, ds.aq_640, layer.self_attn.q_proj, 1u64, mut ds.q, 0u64)
+        let seq_len = pos + 1u64
+        for hd in 0u64..ARCH_HEADS {
+            let qo = hd * ARCH_HEAD_DIM
+            head_norm_rope(ds.q, qo, layer.self_attn.q_norm, mut ds.k_tmp, qo, tr.rope, pos, true)
+            let kv_head = hd / 2u64
+            let kv_base = sbase + kv_head * tr.limit * ARCH_HEAD_DIM
+            attend_one_head(ds.k_tmp, qo, ds.self_k, ds.self_v, kv_base, seq_len, mut ds.scores, mut ds.attn_out, qo)
+        }
+        quantize_act(ds.attn_out, 1u64, dim, 64u64, mut ds.aq_640)
+        linear_add(ds.attn_out, ds.aq_640, layer.self_attn.o_proj, 1u64, mut ds.scratch, mut ds.x, 0u64)
+
+        // 2. Cross-Attention (10 Q / 10 KV precomputed)
+        rms_norm_and_quantize(ds.x, 0u64, layer.norm2, 1u64, dim, 64u64, 1.0e-6f32, mut ds.h, mut ds.aq_640)
+        linear_dispatch(ds.h, ds.aq_640, layer.cross_attn.q_proj, 1u64, mut ds.q, 0u64)
+        let cbase = li * cross_stride
+        for hd in 0u64..ARCH_HEADS {
+            let qo = hd * ARCH_HEAD_DIM
+            head_norm_rope(ds.q, qo, layer.cross_attn.q_norm, mut ds.k_tmp, qo, tr.rope, 0u64, false)
+            let kv_base = cbase + hd * ds.enc_len * ARCH_HEAD_DIM
+            attend_one_head(ds.k_tmp, qo, ds.cross_k, ds.cross_v, kv_base, ds.enc_len, mut ds.scores, mut ds.attn_out, qo)
+        }
+        quantize_act(ds.attn_out, 1u64, dim, 64u64, mut ds.aq_640)
+        linear_add(ds.attn_out, ds.aq_640, layer.cross_attn.o_proj, 1u64, mut ds.scratch, mut ds.x, 0u64)
+
+        // 3. SwiGLU FFN
+        rms_norm_and_quantize(ds.x, 0u64, layer.norm3, 1u64, dim, 64u64, 1.0e-6f32, mut ds.h, mut ds.aq_640)
+        linear_dispatch(ds.h, ds.aq_640, layer.w_gate, 1u64, mut ds.gate, 0u64)
+        linear_dispatch(ds.h, ds.aq_640, layer.w_up, 1u64, mut ds.up, 0u64)
+        silu_mul_inplace(mut ds.gate, ds.up, ff)
+        quantize_act(ds.gate, 1u64, ff, 64u64, mut ds.aq_1600)
+        linear_add(ds.gate, ds.aq_1600, layer.w_down, 1u64, mut ds.scratch, mut ds.x, 0u64)
+
+        // 4. Shared-layer LoRA adapter
+        if layer.lora.present {
+            rms_norm_and_quantize(ds.x, 0u64, layer.lora.norm, 1u64, dim, 64u64, 1.0e-6f32, mut ds.h, mut ds.aq_640)
+            linear_dispatch(ds.h, ds.aq_640, layer.lora.down, 1u64, mut ds.gate, 0u64)
+            silu_inplace(mut ds.gate, ARCH_RANK)
+            quantize_act(ds.gate, 1u64, ARCH_RANK, 64u64, mut ds.aq_1600)
+            linear_add(ds.gate, ds.aq_1600, layer.lora.up, 1u64, mut ds.scratch, mut ds.x, 0u64)
+        }
+    }
+
+    // Final norm + steering + emb_out_proj + fused Q4 lm_head argmax
+    rms_norm(ds.x, 0u64, tr.dec_final_norm, 0u64, mut ds.h, 0u64, 1u64, dim, 1.0e-6f32)
+    if ds.ctrl_mask != 0u32 {
+        apply_steer(mut ds.h, tr.dec_ctrl_layer_emb, 70u64, ds.ctrl_mask)
+    }
+    matmul_dense_f32(ds.h, 0u64, tr.tgt_emb_out.data_f32, 1u64, ARCH_EMB, dim, mut ds.emb_buf, 0u64)
+    quantize_act(ds.emb_buf, 1u64, ARCH_EMB, 64u64, mut ds.aq_256)
+    let next_tok = lm_head_argmax(ds.aq_256, tr.tgt_emb)
+    ds.pos = pos + 1u64
+    next_tok
+}

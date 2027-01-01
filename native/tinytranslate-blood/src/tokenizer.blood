@@ -1,0 +1,363 @@
+/// SentencePiece Unigram Viterbi tokenizer, byte fallback, and HTML/newline anchor framing
+/// matching `entrypoints/offscreen/webgpu/tokenizer.ts`.
+namespace tinytranslate
+
+pub const PAD_ID: u32 = 0
+pub const BOS_ID: u32 = 1
+pub const EOS_ID: u32 = 2
+pub const UNK_ID: u32 = 3
+pub const RESERVED_TOKENS: u64 = 119
+
+pub struct Tokenizer {
+    pub pieces: Vec<str>
+    pub scores: Vec<f32>
+    pub flags: u8
+    pub ids: Map<str, u32>
+    pub byte_ids: [u32; 256]
+    pub symbols: Vec<u32>
+    pub max_bytes: u64
+}
+
+priv fn hex_val(b: u8) -> i32 {
+    if b >= 48u8 && b <= 57u8 { return (b - 48u8).to_i32() }
+    if b >= 65u8 && b <= 70u8 { return (b - 55u8).to_i32() }
+    if b >= 97u8 && b <= 102u8 { return (b - 87u8).to_i32() }
+    -1
+}
+
+/// Parses `<0xHH>` returning 0..255 or -1 if not a byte piece.
+priv fn parse_byte_piece(piece: str) -> i32 {
+    if piece.len() != 6u64 { return -1 }
+    if piece.byte(0u64) != 60u8 || piece.byte(1u64) != 48u8 || piece.byte(2u64) != 120u8 || piece.byte(5u64) != 62u8 {
+        return -1
+    }
+    let hi = hex_val(piece.byte(3u64))
+    let lo = hex_val(piece.byte(4u64))
+    if hi < 0 || lo < 0 { return -1 }
+    (hi << 4) | lo
+}
+
+pub fn Tokenizer.new(move pieces: Vec<str>, move scores: Vec<f32>, flags: u8) -> Tokenizer {
+    let ids: Map<str, u32> = Map.new()
+    let byte_ids: [u32; 256] = [UNK_ID; 256]
+    let symbols: Vec<u32> = Vec.new()
+    let max_bytes: u64 = 1u64
+    let n = pieces.len()
+    for id in 0u64..n {
+        let p = pieces[id].clone()
+        let plen = p.len()
+        ids.insert(p.clone(), id.to_u32())
+        let bp = parse_byte_piece(p)
+        if id >= 4u64 && id < RESERVED_TOKENS && plen > 0u64 {
+            symbols.push(id.to_u32())
+        } else if bp >= 0 {
+            byte_ids[bp.to_u64()] = id.to_u32()
+        } else if plen > max_bytes {
+            max_bytes = plen
+        }
+    }
+    // Sort special symbols longest-first (insertion sort; <= 115 items).
+    let slen = symbols.len()
+    for i in 1u64..slen {
+        let cur = symbols[i]
+        let cur_len = pieces[cur.to_u64()].len()
+        let j = i
+        while j > 0u64 && pieces[symbols[j - 1u64].to_u64()].len() < cur_len {
+            symbols[j] = symbols[j - 1u64]
+            j -= 1u64
+        }
+        symbols[j] = cur
+    }
+    Tokenizer {
+        pieces: pieces,
+        scores: scores,
+        flags: flags,
+        ids: ids,
+        byte_ids: byte_ids,
+        symbols: symbols,
+        max_bytes: max_bytes,
+    }
+}
+
+/// Computes byte offsets of UTF-8 codepoint boundaries: `[0, ..., s.len()]`.
+priv fn utf8_boundaries(s: str) -> Vec<u64> {
+    let n = s.len()
+    let out: Vec<u64> = Vec.with_capacity(n + 1u64)
+    let i: u64 = 0u64
+    while i < n {
+        out.push(i)
+        let b = s.byte(i)
+        let step: u64 = if b < 0x80u8 { 1u64 }
+            else if (b & 0xe0u8) == 0xc0u8 { 2u64 }
+            else if (b & 0xf0u8) == 0xe0u8 { 3u64 }
+            else { 4u64 }
+        i = if i + step <= n { i + step } else { n }
+    }
+    out.push(n)
+    out
+}
+
+priv fn segment_viterbi(tok: Tokenizer, text: str, mut out: Vec<u32>) {
+    let bounds = utf8_boundaries(text)
+    let nchars = bounds.len() - 1u64
+    if nchars == 0u64 { return }
+    let neg_inf: f64 = -1.0e30
+    let best: Vec<f64> = Vec.filled(nchars + 1u64, neg_inf)
+    let prev: Vec<u64> = Vec.filled(nchars + 1u64, 0u64)
+    let best_id: Vec<i32> = Vec.filled(nchars + 1u64, -1i32)
+    best[0u64] = 0.0f64
+
+    for i in 0u64..nchars {
+        let start = bounds[i]
+        let matched = false
+        for j in (i + 1u64)..(nchars + 1u64) {
+            let end = bounds[j]
+            if end - start > tok.max_bytes { break }
+            let sub = text[start..end]
+            if tok.ids.get_cloned(sub) is .Some(id) {
+                if id.to_u64() >= RESERVED_TOKENS {
+                    matched = true
+                    let cand = best[i] + tok.scores[id.to_u64()].to_f64()
+                    if cand > best[j] {
+                        best[j] = cand
+                        prev[j] = i
+                        best_id[j] = id.to_i32()
+                    }
+                }
+            }
+        }
+        if (!matched || best[i + 1u64] <= neg_inf * 0.5) && (best[i] - 100.0 > best[i + 1u64]) {
+            best[i + 1u64] = best[i] - 100.0
+            prev[i + 1u64] = i
+            best_id[i + 1u64] = -1i32
+        }
+    }
+
+    let rev: Vec<u32> = Vec.new()
+    let cur = nchars
+    while cur > 0u64 {
+        let id = best_id[cur]
+        if id >= 0i32 {
+            rev.push(id.to_u32())
+        } else {
+            let b0 = bounds[prev[cur]]
+            let b1 = bounds[cur]
+            let bi = b1
+            while bi > b0 {
+                bi -= 1u64
+                rev.push(tok.byte_ids[text.byte(bi).to_u64()])
+            }
+        }
+        cur = prev[cur]
+    }
+    let ri = rev.len()
+    while ri > 0u64 {
+        ri -= 1u64
+        out.push(rev[ri])
+    }
+}
+
+priv fn replace_ascii_spaces_with_meta(s: str, add_leading: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    if add_leading {
+        let needs_lead = s.len() == 0u64
+            || !(s.len() >= 3u64 && s.byte(0u64) == 0xe2u8 && s.byte(1u64) == 0x96u8 && s.byte(2u64) == 0x81u8)
+            && s.byte(0u64) != 32u8
+        if needs_lead {
+            out.push_byte(0xe2u8)
+            out.push_byte(0x96u8)
+            out.push_byte(0x81u8)
+        }
+    }
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if b == 32u8 {
+            // '▁' = U+2581 = E2 96 81
+            out.push_byte(0xe2u8)
+            out.push_byte(0x96u8)
+            out.push_byte(0x81u8)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.into_str_lossy()
+}
+
+pub fn Tokenizer.encode(tok: Tokenizer, raw_text: str) -> Vec<u32> {
+    let legacy = (tok.flags & 4u8) != 0u8
+    let text = if legacy { raw_text.trim() } else { raw_text }
+    let out: Vec<u32> = Vec.new()
+    let start: u64 = 0u64
+    let n = text.len()
+    let i: u64 = 0u64
+    while i < n {
+        if text.byte(i) == 60u8 { // '<'
+            let matched_id: i32 = -1i32
+            for si in 0u64..tok.symbols.len() {
+                let sym_id = tok.symbols[si]
+                let sym = tok.pieces[sym_id.to_u64()]
+                let slen = sym.len()
+                if i + slen <= n && text[i..i + slen] == sym {
+                    matched_id = sym_id.to_i32()
+                    break
+                }
+            }
+            if matched_id >= 0i32 {
+                if i > start {
+                    let seg = replace_ascii_spaces_with_meta(text[start..i], start == 0u64)
+                    segment_viterbi(tok, seg, mut out)
+                } else if start == 0u64 {
+                    if tok.ids.get_cloned("▁") is .Some(sp_id) {
+                        out.push(sp_id)
+                    }
+                }
+                let mid = matched_id.to_u32()
+                out.push(mid)
+                start = i + tok.pieces[mid.to_u64()].len()
+                i = start
+                continue
+            }
+        }
+        i += 1u64
+    }
+    if start < n {
+        let seg = replace_ascii_spaces_with_meta(text[start..n], start == 0u64)
+        segment_viterbi(tok, seg, mut out)
+    }
+    out
+}
+
+pub fn Tokenizer.decode(tok: Tokenizer, ids: [u32]) -> str {
+    let out = std.bytes.Bytes.new()
+    let pending = std.bytes.Bytes.new()
+    let npieces = tok.pieces.len()
+    for i in 0u64..ids.len() {
+        let id = ids[i].to_u64()
+        if id < 4u64 || id >= npieces { continue }
+        let piece = tok.pieces[id]
+        let bp = parse_byte_piece(piece)
+        if bp >= 0 {
+            pending.push_byte(bp.to_u8())
+        } else {
+            if pending.len() > 0u64 {
+                let flushed = std.mem.take(mut pending).into_str_lossy()
+                out.push_str(flushed)
+            }
+            out.push_str(piece)
+        }
+    }
+    if pending.len() > 0u64 {
+        let flushed = pending.into_str_lossy()
+        out.push_str(flushed)
+    }
+    let joined = out.into_str_lossy()
+    let spaced = joined.replace("▁", " ")
+    if spaced.len() > 0u64 && spaced.byte(0u64) == 32u8 {
+        spaced[1..spaced.len()].clone()
+    } else {
+        spaced
+    }
+}
+
+pub struct PreparedText {
+    pub text: str
+    pub is_html: bool
+    pub slot_tags: Vec<str>
+    pub slot_origs: Vec<str>
+}
+
+priv fn find_slot(tags: [str], tag: str) -> i32 {
+    for i in 0u64..tags.len() {
+        if tags[i] == tag { return i.to_i32() }
+    }
+    -1
+}
+
+/// Normalizes CRLF/newlines and replaces `<a href="...">...</a>` / `<a href="..." />` anchors
+/// with `<a0>...</a0>` / `<u0>` markers so markup survives translation cleanly.
+pub fn prepare_text(input: str, is_html: bool) -> PreparedText {
+    let norm = input.replace("\r\n", "\n").replace("\r", "\n")
+    let slot_tags: Vec<str> = Vec.new()
+    let slot_origs: Vec<str> = Vec.new()
+    if !is_html {
+        return PreparedText {
+            text: norm.replace("\n", "<nl>"),
+            is_html: false,
+            slot_tags: slot_tags,
+            slot_origs: slot_origs,
+        }
+    }
+    let out = std.bytes.Bytes.new()
+    let paired: u64 = 0u64
+    let atomic: u64 = 0u64
+    let i: u64 = 0u64
+    let n = norm.len()
+    while i < n {
+        if i + 9u64 <= n && norm[i..i + 9u64] == "<a href=\"" {
+            let gt_opt = norm.find_from(">", i + 9u64) catch { NotFound {} => n }
+            if gt_opt < n {
+                if gt_opt > i && norm.byte(gt_opt - 1u64) == 47u8 {
+                    // Self-closing <a href="..." />
+                    let tag = "<u$atomic>"
+                    atomic += 1u64
+                    slot_tags.push(tag.clone())
+                    slot_origs.push(norm[i..gt_opt + 1u64].clone())
+                    out.push_str(tag)
+                    i = gt_opt + 1u64
+                    continue
+                }
+                let close_pos = norm.find_from("</a>", gt_opt + 1u64) catch { NotFound {} => n }
+                if close_pos < n {
+                    let open_tag = "<a$paired>"
+                    let close_tag = "</a$paired>"
+                    paired += 1u64
+                    slot_tags.push(open_tag.clone())
+                    slot_origs.push(norm[i..gt_opt + 1u64].clone())
+                    slot_tags.push(close_tag.clone())
+                    slot_origs.push("</a>")
+                    out.push_str(open_tag)
+                    out.push_str(norm[gt_opt + 1u64..close_pos])
+                    out.push_str(close_tag)
+                    i = close_pos + 4u64
+                    continue
+                }
+            }
+        }
+        out.push_byte(norm.byte(i))
+        i += 1u64
+    }
+    let framed = out.into_str_lossy().replace("\n", "<nl>")
+    PreparedText {
+        text: framed,
+        is_html: true,
+        slot_tags: slot_tags,
+        slot_origs: slot_origs,
+    }
+}
+
+pub fn restore_text(prep: PreparedText, raw: str) -> str {
+    let decoded = raw.replace("<nl>", "\n")
+    if !prep.is_html || prep.slot_tags.len() == 0u64 {
+        return decoded
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0u64
+    let n = decoded.len()
+    while i < n {
+        if decoded.byte(i) == 60u8 { // '<'
+            let gt = decoded.find_from(">", i + 1u64) catch { NotFound {} => n }
+            if gt < n {
+                let tag = decoded[i..gt + 1u64]
+                let idx = find_slot(prep.slot_tags, tag)
+                if idx >= 0 {
+                    out.push_str(prep.slot_origs[idx.to_u64()])
+                    i = gt + 1u64
+                    continue
+                }
+            }
+        }
+        out.push_byte(decoded.byte(i))
+        i += 1u64
+    }
+    out.into_str_lossy()
+}

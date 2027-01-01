@@ -1,0 +1,113 @@
+/// Streaming greedy translation session with repetition guard, matching `lib.patch` semantics.
+namespace tinytranslate
+
+pub struct StreamSession {
+    pub prep: PreparedText
+    pub ds: DecodeState
+    pub out_ids: Vec<u32>
+    pub cur_tok: u32
+    pub max_tokens: u64
+    pub total_tokens: u64
+    pub done: bool
+    pub cached_result: str
+    pub tr_handle: u64
+    pub owns_tr: bool
+}
+
+priv fn repeating_ids_tail(ids: [u32]) -> bool {
+    let n = ids.len()
+    if n < 40u64 { return false }
+    let max_w = if n / 6u64 < 24u64 { n / 6u64 } else { 24u64 }
+    for w in 1u64..(max_w + 1u64) {
+        let count_min = (32u64 + w - 1u64) / w
+        let count = if count_min > 6u64 { count_min } else { 6u64 }
+        let need = w * count
+        if n < need { continue }
+        let start = n - need
+        let unit_start = n - w
+        let same = for i in start..unit_start {
+            if ids[i] != ids[unit_start + ((i - start) % w)] {
+                break false
+            }
+        } else {
+            true
+        }
+        if same { return true }
+    }
+    false
+}
+
+pub fn StreamSession.new_with_translator(
+    tr: Translator,
+    tr_handle: u64,
+    text: str,
+    is_html: bool,
+    ctrl_mask: u32,
+) -> StreamSession {
+    let prep = prepare_text(text, is_html)
+    let encoded = tr.src_tok.encode(prep.text)
+    let ids: Vec<u32> = Vec.with_capacity(encoded.len() + 2u64)
+    ids.push(BOS_ID)
+    let max_src = tr.limit - 2u64
+    let take_n = if encoded.len() > max_src { max_src } else { encoded.len() }
+    for i in 0u64..take_n {
+        ids.push(encoded[i])
+    }
+    ids.push(EOS_ID)
+    let src_len = ids.len()
+    let budget_calc = ((src_len.to_f32() * 2.2f32).to_u64()) + 32u64
+    let max_tokens = if budget_calc < 64u64 { 64u64 }
+        else if budget_calc > tr.limit { tr.limit }
+        else { budget_calc }
+    let ds = encode_prompt(tr, ids, ctrl_mask)
+    StreamSession {
+        prep: prep,
+        ds: ds,
+        out_ids: Vec.new(),
+        cur_tok: BOS_ID,
+        max_tokens: max_tokens,
+        total_tokens: 0u64,
+        done: false,
+        cached_result: "",
+        tr_handle: tr_handle,
+        owns_tr: false,
+    }
+}
+
+/// Advances up to `max_steps` greedy decode steps without intermediate detokenization.
+/// Returns `>0` steps progressed, `0` when finished, `-2` on abnormal repetition abort.
+pub fn StreamSession.advance_n(mut s: StreamSession, tr: Translator, max_steps: u32) -> i32 {
+    if s.done { return 0 }
+    let ran: i32 = 0
+    while ran < max_steps.to_i32() {
+        if s.done { return 0 }
+        let next = if s.out_ids.len() >= s.max_tokens {
+            EOS_ID
+        } else {
+            decode_step(tr, mut s.ds, s.cur_tok)
+        }
+        if next == EOS_ID {
+            let decoded = tr.tgt_tok.decode(s.out_ids)
+            s.cached_result = restore_text(s.prep, decoded)
+            s.done = true
+            return if ran > 0 { ran } else { 0 }
+        }
+        s.out_ids.push(next)
+        s.cur_tok = next
+        s.total_tokens += 1u64
+        ran += 1
+        if s.total_tokens >= 48u64 && (s.total_tokens % 16u64) == 0u64 && repeating_ids_tail(s.out_ids) {
+            s.done = true
+            return -2
+        }
+    }
+    ran
+}
+
+pub fn StreamSession.current_text(s: StreamSession, tr: Translator) -> str {
+    if s.done {
+        return s.cached_result.clone()
+    }
+    let decoded = tr.tgt_tok.decode(s.out_ids)
+    restore_text(s.prep, decoded)
+}

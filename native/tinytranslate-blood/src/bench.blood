@@ -1,0 +1,75 @@
+/// Native ARM64 benchmark CLI for the Blood TinyTranslate inference pipeline.
+/// Usage: tinytranslate-blood-bench <models-dir>
+namespace tinytranslate
+
+pub fn bench_main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError, ParseError } {
+    let args = std.os.args()
+    let dir = if args.len() > 0u64 { args[0u64] } else { "/tmp/bt-blood-models" }
+
+    let t0 = std.sys.Clock.now()
+    let core_bytes = std.sys.Fs.read("$dir/core.ttpack")?
+    let core = SharedCore.from_bytes(core_bytes)?
+    let core_ms = (std.sys.Clock.now() - t0).to_f64() / 1_000_000.0
+
+    let t1 = std.sys.Clock.now()
+    let en_bytes = std.sys.Fs.read("$dir/en.ttpack")?
+    let en_in_bytes = std.sys.Fs.read("$dir/en_in.ttpack")?
+    let zh_bytes = std.sys.Fs.read("$dir/zh.ttpack")?
+    let zh_out_bytes = std.sys.Fs.read("$dir/zh_out.ttpack")?
+    let tr = Translator.from_shared_and_bytes(core, en_bytes, en_in_bytes, zh_bytes, zh_out_bytes)?
+    let pair_ms = (std.sys.Clock.now() - t1).to_f64() / 1_000_000.0
+
+    std.sys.Stdio.write_out("core_load_ms=${core_ms} pair_load_ms=${pair_ms}\n")?
+
+    let cases: Vec<str> = [
+        "Hello, world! This is a local translation benchmark.",
+        "Line one introduces the feature.\nLine two explains speed.\nLine three verifies formatting.\nLine four closes the note.",
+        "Modern web browsers increasingly run complex machine learning models directly on the user device, preserving privacy while eliminating network round trips and server inference costs.",
+        "WebAssembly SIMD allows portable vector execution across desktop and mobile CPUs, while WebGPU unlocks massively parallel matrix multiplication for autoregressive decoding. By combining compact quantized weights with fused kernels, a small browser extension can deliver real-time bilingual translation for long technical articles, documentation pages, and live video subtitles with low memory overhead.",
+        "Read the <a href=\"0\">official documentation</a> for more details.",
+    ]
+    let names: Vec<str> = ["short_en", "batch4_nl", "medium_para", "long_para", "html_anchor"]
+    let htmls: Vec<bool> = [false, false, false, false, true]
+
+    // Warmup
+    let ws = StreamSession.new_with_translator(tr, 0u64, cases[0u64], false, 0u32)
+    let _ = ws.advance_n(tr, 256u32)
+
+    for ci in 0u64..cases.len() {
+        let name = names[ci]
+        let txt = cases[ci]
+        let is_html = htmls[ci]
+        let runs: u64 = 5u64
+        let best_total: f64 = 1.0e9
+        let best_enc: f64 = 0.0
+        let best_dec: f64 = 0.0
+        let best_toks: u64 = 0u64
+        let out_txt = ""
+        for _r in 0u64..runs {
+            let ts = std.sys.Clock.now()
+            let s = StreamSession.new_with_translator(tr, 0u64, txt, is_html, 0u32)
+            let te = (std.sys.Clock.now() - ts).to_f64() / 1_000_000.0
+            let td = std.sys.Clock.now()
+            while s.advance_n(tr, 16u32) > 0 {}
+            let dec_ms = (std.sys.Clock.now() - td).to_f64() / 1_000_000.0
+            let tot_ms = (std.sys.Clock.now() - ts).to_f64() / 1_000_000.0
+            if tot_ms < best_total {
+                best_total = tot_ms
+                best_enc = te
+                best_dec = dec_ms
+                best_toks = s.total_tokens
+                out_txt = s.current_text(tr)
+            }
+        }
+        let ms_per_tok = if best_toks > 0u64 { best_dec / best_toks.to_f64() } else { 0.0 }
+        let tok_s = if best_dec > 0.0 { best_toks.to_f64() * 1000.0 / best_dec } else { 0.0 }
+        std.sys.Stdio.write_out("CASE ${name} enc_ms=${best_enc} dec_ms=${best_dec} total_ms=${best_total} toks=${best_toks} ms_per_tok=${ms_per_tok} tok_s=${tok_s}\nOUT ${out_txt}\n")?
+    }
+    0u8
+}
+
+pub fn main() -> u8 fails { std.sys.IoError, ParseError } {
+    provide { std.sys.Host } {
+        bench_main()?
+    }
+}

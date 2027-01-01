@@ -1,0 +1,456 @@
+/// TTPACK03 parser and load-time weight repacker for TinyTranslate.
+/// All quantized tensors are converted once at load time into SIMD-friendly layouts:
+/// - dtype 0/1 (F32/F16) -> DenseF32 (kind = 0)
+/// - dtype 2   (Q8)      -> Q8 (kind = 1): f32 scales + raw i8 bytes
+/// - dtype 3/4 (Q4/Q3)   -> Q4 (kind = 2): f32 scales + 32-elem/16-byte split-nibble blocks
+/// - dtype 5   (Q2_LUT)  -> Q2Lut (kind = 3): f32 scales + 2-bit bytes + 256x4 f32 LUT
+namespace tinytranslate
+
+pub const KIND_DENSE_F32: u8 = 0
+pub const KIND_Q8: u8 = 1
+pub const KIND_Q4: u8 = 2
+pub const KIND_Q2_LUT: u8 = 3
+
+pub const PACK_CORE: u8 = 1
+pub const PACK_IN: u8 = 2
+pub const PACK_OUT: u8 = 3
+pub const PACK_LANG: u8 = 4
+
+pub struct Tensor {
+    pub name: str
+    pub kind: u8
+    pub group: u32
+    pub rows: u32
+    pub cols: u32
+    pub data_f32: Vec<f32>
+    pub scales: Vec<f32>
+    pub qbytes: Vec<u8>
+    pub lut_i8: [u8; 16]
+}
+
+pub struct Pack {
+    pub kind: u8
+    pub flags: u8
+    pub lang: str
+    pub vocab: u32
+    pub emb: u32
+    pub dim: u32
+    pub ff: u32
+    pub enc: u16
+    pub dec: u16
+    pub shared_enc: u16
+    pub shared_dec: u16
+    pub heads: u16
+    pub enc_kv: u16
+    pub dec_kv: u16
+    pub cross_kv: u16
+    pub limit: u16
+    pub taps: u16
+    pub rank: u16
+    pub bits: u16
+    pub pieces: Vec<str>
+    pub scores: Vec<f32>
+    pub tensors: Map<str, Tensor>
+}
+
+pub struct ParseError {
+    pub message: str
+}
+
+@overflow(wrap)
+@inline
+pub fn read_u16_le(b: [u8], at: u64) -> u16 {
+    let b0 = b[at].to_u16()
+    let b1 = b[at + 1].to_u16()
+    b0 | (b1 << 8)
+}
+
+@overflow(wrap)
+@inline
+pub fn read_u32_le(b: [u8], at: u64) -> u32 {
+    let b0 = b[at].to_u32()
+    let b1 = b[at + 1].to_u32()
+    let b2 = b[at + 2].to_u32()
+    let b3 = b[at + 3].to_u32()
+    b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)
+}
+
+@inline
+pub fn read_f32_le(b: [u8], at: u64) -> f32 {
+    std.f32.from_bits(read_u32_le(b, at))
+}
+
+/// Converts an IEEE-754 binary16 bit pattern to f32 using exact bit math.
+@overflow(wrap)
+pub fn f16_to_f32_bits(h: u16) -> f32 {
+    let hu = h.to_u32()
+    let sign = (hu & 0x8000u32) << 16
+    let exp = (hu >> 10) & 0x1fu32
+    let frac = hu & 0x03ffu32
+    if exp == 0u32 {
+        if frac == 0u32 {
+            return std.f32.from_bits(sign)
+        }
+        // Subnormal: normalize mantissa
+        let m = frac
+        let e = 0i32
+        while (m & 0x0400u32) == 0u32 {
+            m = m << 1
+            e -= 1
+        }
+        let norm_frac = m & 0x03ffu32
+        let f32_exp = (e + 113i32).to_u32()
+        return std.f32.from_bits(sign | (f32_exp << 23) | (norm_frac << 13))
+    }
+    if exp == 31u32 {
+        return std.f32.from_bits(sign | 0x7f800000u32 | (frac << 13))
+    }
+    let f32_exp = exp + 112u32
+    std.f32.from_bits(sign | (f32_exp << 23) | (frac << 13))
+}
+
+pub fn build_f16_table() -> Vec<f32> {
+    let table: Vec<f32> = Vec.filled(65536u64, 0.0f32)
+    for h in 0u64..65536u64 {
+        table[h] = f16_to_f32_bits(h.to_u16())
+    }
+    table
+}
+
+priv fn read_utf8_str(b: [u8], at: u64, len: u64) -> str fails { ParseError } {
+    if at + len > b.len() {
+        fail ParseError { message: "TTPACK03 unexpected EOF reading string" }
+    }
+    let out: Vec<u8> = Vec.filled(len, 0u8)
+    for i in 0u64..len {
+        out[i] = b[at + i]
+    }
+    std.Vec.into_str(move out) catch {
+        std.Malformed { .. } => fail ParseError { message: "TTPACK03 invalid UTF-8" }
+    }
+}
+
+priv fn build_q3_nib_lut() -> [u8; 8] {
+    [6u8, 4u8, 2u8, 0u8, 8u8, 10u8, 12u8, 14u8]
+}
+
+@overflow(wrap)
+priv fn unpack_tensor(
+    move name: str,
+    dtype: u8,
+    group: u32,
+    rows: u32,
+    cols: u32,
+    raw: [u8],
+    f16_tbl: [f32],
+) -> Tensor fails { ParseError } {
+    let n = rows.to_u64() * cols.to_u64()
+    if dtype == 0u8 {
+        let data: Vec<f32> = Vec.filled(n, 0.0f32)
+        for i in 0u64..n {
+            data[i] = read_f32_le(raw, i * 4u64)
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_DENSE_F32,
+            group: 0u32,
+            rows: rows,
+            cols: cols,
+            data_f32: data,
+            scales: Vec.new(),
+            qbytes: Vec.new(),
+            lut_i8: [0u8; 16],
+        }
+    }
+    if dtype == 1u8 {
+        let data: Vec<f32> = Vec.filled(n, 0.0f32)
+        for i in 0u64..n {
+            let h = read_u16_le(raw, i * 2u64).to_u64()
+            data[i] = f16_tbl[h]
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_DENSE_F32,
+            group: 0u32,
+            rows: rows,
+            cols: cols,
+            data_f32: data,
+            scales: Vec.new(),
+            qbytes: Vec.new(),
+            lut_i8: [0u8; 16],
+        }
+    }
+
+    let g = group.to_u64()
+    let ng = n / g
+    let is_lut = dtype == 5u8
+    let sc_base = if is_lut { 2u64 } else { 0u64 }
+    let scale_mul: f32 = if dtype == 4u8 { 0.5f32 } else if is_lut { 1.0f32 / 127.0f32 } else { 1.0f32 }
+    let scales: Vec<f32> = Vec.filled(ng, 0.0f32)
+    for i in 0u64..ng {
+        let lo = raw[sc_base + i].to_u64()
+        let hi = raw[sc_base + i + ng].to_u64()
+        scales[i] = f16_tbl[lo | (hi << 8)] * scale_mul
+    }
+    let payload_off = sc_base + 2u64 * ng
+
+    if dtype == 2u8 {
+        // Q8: raw i8 bytes
+        let qbytes: Vec<u8> = Vec.filled(n, 0u8)
+        for i in 0u64..n {
+            qbytes[i] = raw[payload_off + i]
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_Q8,
+            group: group,
+            rows: rows,
+            cols: cols,
+            data_f32: Vec.new(),
+            scales: scales,
+            qbytes: qbytes,
+            lut_i8: [0u8; 16],
+        }
+    }
+
+    if dtype == 3u8 {
+        // Q4: repack each 32-element block into 16 bytes: lo=0..15, hi=16..31.
+        // Source packs even in lo nibble, odd in hi nibble (16 bytes per 32 elems).
+        if (cols % 32u32) != 0u32 {
+            fail ParseError { message: "Q4 cols must be multiple of 32" }
+        }
+        let nblocks = n / 32u64
+        let qbytes: Vec<u8> = Vec.filled(n / 2u64, 0u8)
+        for blk in 0u64..nblocks {
+            let src_base = payload_off + blk * 16u64
+            let dst_base = blk * 16u64
+            // Elements 0..15 come from src_base[0..8]; elements 16..31 from src_base[8..16].
+            for j in 0u64..8u64 {
+                let s0 = raw[src_base + j]
+                let s1 = raw[src_base + 8u64 + j]
+                let e0 = s0 & 0x0fu8
+                let e1 = s0 >> 4
+                let e16 = s1 & 0x0fu8
+                let e17 = s1 >> 4
+                qbytes[dst_base + j * 2u64] = e0 | (e16 << 4)
+                qbytes[dst_base + j * 2u64 + 1u64] = e1 | (e17 << 4)
+            }
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_Q4,
+            group: group,
+            rows: rows,
+            cols: cols,
+            data_f32: Vec.new(),
+            scales: scales,
+            qbytes: qbytes,
+            lut_i8: [0u8; 16],
+        }
+    }
+
+    if dtype == 4u8 {
+        // Q3: 3 bit-planes (sign, lo, hi) -> unified Q4 32-elem/16-byte blocks with scale *= 0.5
+        if (cols % 32u32) != 0u32 {
+            fail ParseError { message: "Q3 cols must be multiple of 32" }
+        }
+        let nib_lut = build_q3_nib_lut()
+        let plane = n / 8u64
+        let p2 = plane * 2u64
+        let nblocks = n / 32u64
+        let qbytes: Vec<u8> = Vec.filled(n / 2u64, 0u8)
+        for blk in 0u64..nblocks {
+            // Each 32-elem block spans 4 bytes per bit-plane (4 * 8 = 32 elements)
+            let dst_base = blk * 16u64
+            let pl_base = payload_off + blk * 4u64
+            // Low half (elements 0..15) = plane bytes 0 and 1
+            // High half (elements 16..31) = plane bytes 2 and 3
+            for pb in 0u64..2u64 {
+                let s_lo = raw[pl_base + pb]
+                let l_lo = raw[pl_base + pb + plane]
+                let h_lo = raw[pl_base + pb + p2]
+                let s_hi = raw[pl_base + pb + 2u64]
+                let l_hi = raw[pl_base + pb + 2u64 + plane]
+                let h_hi = raw[pl_base + pb + 2u64 + p2]
+                for bit in 0u64..8u64 {
+                    let sh = bit.to_u8()
+                    let c_lo = (((s_lo >> sh) & 1u8) << 2u8) | ((l_lo >> sh) & 1u8) | (((h_lo >> sh) & 1u8) << 1u8)
+                    let c_hi = (((s_hi >> sh) & 1u8) << 2u8) | ((l_hi >> sh) & 1u8) | (((h_hi >> sh) & 1u8) << 1u8)
+                    qbytes[dst_base + pb * 8u64 + bit] = nib_lut[c_lo.to_u64()] | (nib_lut[c_hi.to_u64()] << 4u8)
+                }
+            }
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_Q4,
+            group: group,
+            rows: rows,
+            cols: cols,
+            data_f32: Vec.new(),
+            scales: scales,
+            qbytes: qbytes,
+            lut_i8: [0u8; 16],
+        }
+    }
+
+    if dtype == 5u8 {
+        // Q2_LUT: repack each 64-element group into 16 bytes for single-load `swizzle` + `sdot`.
+        // Byte `lane` (0..15) holds 2-bit codes for elem lane, lane+16, lane+32, lane+48 at shifts 0,2,4,6.
+        // LUT order matches upstream: [-1.0, -lut_b, +lut_b, +1.0], scaled by 127 into i8.
+        if (g % 64u64) != 0u64 || (cols % 64u32) != 0u32 {
+            fail ParseError { message: "Q2_LUT cols and group must be multiple of 64" }
+        }
+        let lut_b = f16_tbl[read_u16_le(raw, 0u64).to_u64()]
+        let qb_f = std.f32.round(lut_b * 127.0f32)
+        let qb_i = if qb_f > 127.0f32 { 127i32 } else if qb_f < 0.0f32 { 0i32 } else { qb_f.to_i32() }
+        let neg_m = (-127i8).to_u8()
+        let pos_m = 127u8
+        let neg_b = (-qb_i).to_i8().to_u8()
+        let pos_b = qb_i.to_i8().to_u8()
+        let lut_i8: [u8; 16] = [
+            neg_m, neg_b, pos_b, pos_m,
+            neg_m, neg_b, pos_b, pos_m,
+            neg_m, neg_b, pos_b, pos_m,
+            neg_m, neg_b, pos_b, pos_m,
+        ]
+        let nblocks = n / 64u64
+        let qbytes: Vec<u8> = Vec.filled(n / 4u64, 0u8)
+        for blk in 0u64..nblocks {
+            let src_base = payload_off + blk * 16u64
+            let dst_base = blk * 16u64
+            for lane in 0u64..16u64 {
+                // Element `lane + q * 16` sits at source byte `src_base + q * 4 + (lane / 4)`, shift `(lane % 4) * 2`
+                let sb = lane / 4u64
+                let sh = ((lane % 4u64) * 2u64).to_u8()
+                let c0 = (raw[src_base + sb] >> sh) & 3u8
+                let c1 = (raw[src_base + 4u64 + sb] >> sh) & 3u8
+                let c2 = (raw[src_base + 8u64 + sb] >> sh) & 3u8
+                let c3 = (raw[src_base + 12u64 + sb] >> sh) & 3u8
+                qbytes[dst_base + lane] = c0 | (c1 << 2u8) | (c2 << 4u8) | (c3 << 6u8)
+            }
+        }
+        return Tensor {
+            name: name,
+            kind: KIND_Q2_LUT,
+            group: group,
+            rows: rows,
+            cols: cols,
+            data_f32: Vec.new(),
+            scales: scales,
+            qbytes: qbytes,
+            lut_i8: lut_i8,
+        }
+    }
+
+    fail ParseError { message: "Unsupported TTPACK03 dtype $dtype" }
+}
+
+pub fn parse_pack(buf: [u8], f16_tbl: [f32]) -> Pack fails { ParseError } {
+    if buf.len() < 60u64 {
+        fail ParseError { message: "TTPACK03 buffer too short" }
+    }
+    let magic = read_utf8_str(buf, 0u64, 8u64)?
+    if magic != "TTPACK03" {
+        fail ParseError { message: "Invalid TTPACK03 magic" }
+    }
+    let at: u64 = 8u64
+    let kind = buf[at]; at += 1u64
+    let flags = buf[at]; at += 1u64
+    let lang_len = buf[at].to_u64(); at += 1u64
+    let lang = read_utf8_str(buf, at, lang_len)?; at += lang_len
+    if at + 48u64 > buf.len() {
+        fail ParseError { message: "TTPACK03 truncated header" }
+    }
+    let vocab = read_u32_le(buf, at); at += 4u64
+    let emb = read_u32_le(buf, at); at += 4u64
+    let dim = read_u32_le(buf, at); at += 4u64
+    let ff = read_u32_le(buf, at); at += 4u64
+    let enc = read_u16_le(buf, at); at += 2u64
+    let dec = read_u16_le(buf, at); at += 2u64
+    let shared_enc = read_u16_le(buf, at); at += 2u64
+    let shared_dec = read_u16_le(buf, at); at += 2u64
+    let heads = read_u16_le(buf, at); at += 2u64
+    let enc_kv = read_u16_le(buf, at); at += 2u64
+    let dec_kv = read_u16_le(buf, at); at += 2u64
+    let cross_kv = read_u16_le(buf, at); at += 2u64
+    let limit = read_u16_le(buf, at); at += 2u64
+    let taps = read_u16_le(buf, at); at += 2u64
+    let rank = read_u16_le(buf, at); at += 2u64
+    let bits = read_u16_le(buf, at); at += 2u64
+    let count = read_u32_le(buf, at); at += 4u64
+    let total = read_u32_le(buf, at); at += 4u64
+
+    if kind < 1u8 || kind > 4u8 || flags > 7u8 || vocab < 4u32 || vocab > 512000u32 {
+        fail ParseError { message: "Invalid TTPACK03 header values" }
+    }
+
+    let pieces: Vec<str> = Vec.with_capacity(count.to_u64())
+    let scores: Vec<f32> = Vec.filled(count.to_u64(), -100.0f32)
+    for i in 0u64..count.to_u64() {
+        if at + 2u64 > buf.len() {
+            fail ParseError { message: "TTPACK03 truncated piece len" }
+        }
+        let plen = read_u16_le(buf, at).to_u64(); at += 2u64
+        let piece = read_utf8_str(buf, at, plen)?; at += plen
+        if at + 4u64 > buf.len() {
+            fail ParseError { message: "TTPACK03 truncated piece score" }
+        }
+        let sc = read_f32_le(buf, at); at += 4u64
+        pieces.push(piece)
+        scores[i] = if std.f32.is_finite(sc) { sc } else { -100.0f32 }
+    }
+
+    let tensors: Map<str, Tensor> = Map.new()
+    for _i in 0u64..total.to_u64() {
+        if at + 2u64 > buf.len() {
+            fail ParseError { message: "TTPACK03 truncated tensor name len" }
+        }
+        let nlen = read_u16_le(buf, at).to_u64(); at += 2u64
+        let tname = read_utf8_str(buf, at, nlen)?; at += nlen
+        if at + 19u64 > buf.len() {
+            fail ParseError { message: "TTPACK03 truncated tensor header" }
+        }
+        let dtype = buf[at]; at += 1u64
+        let group = read_u16_le(buf, at).to_u32(); at += 2u64
+        let rows = read_u32_le(buf, at); at += 4u64
+        let cols = read_u32_le(buf, at); at += 4u64
+        let size = read_u32_le(buf, at).to_u64(); at += 4u64
+        let high = read_u32_le(buf, at); at += 4u64
+        if high != 0u32 || at + size > buf.len() {
+            fail ParseError { message: "TTPACK03 invalid tensor size" }
+        }
+        let raw_slice: [u8] = buf[at..at + size]
+        at += size
+        let tensor = unpack_tensor(move tname.clone(), dtype, group, rows, cols, raw_slice, f16_tbl)?
+        tensors.insert(tname, move tensor)
+    }
+
+    if at != buf.len() {
+        fail ParseError { message: "TTPACK03 trailing bytes" }
+    }
+
+    Pack {
+        kind: kind,
+        flags: flags,
+        lang: lang,
+        vocab: vocab,
+        emb: emb,
+        dim: dim,
+        ff: ff,
+        enc: enc,
+        dec: dec,
+        shared_enc: shared_enc,
+        shared_dec: shared_dec,
+        heads: heads,
+        enc_kv: enc_kv,
+        dec_kv: dec_kv,
+        cross_kv: cross_kv,
+        limit: limit,
+        taps: taps,
+        rank: rank,
+        bits: bits,
+        pieces: pieces,
+        scores: scores,
+        tensors: tensors,
+    }
+}

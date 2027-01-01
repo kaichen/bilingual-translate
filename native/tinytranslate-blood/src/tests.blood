@@ -1,0 +1,170 @@
+/// Unit tests for TinyTranslate Blood implementation (`blood test`).
+namespace tinytranslate
+
+test "f16_to_f32_bits exact conversions" {
+    assert(f16_to_f32_bits(0x0000u16) == 0.0f32)
+    assert(f16_to_f32_bits(0x3c00u16) == 1.0f32)
+    assert(f16_to_f32_bits(0xc000u16) == -2.0f32)
+    assert(f16_to_f32_bits(0x3800u16) == 0.5f32)
+    assert(std.f32.is_infinite(f16_to_f32_bits(0x7c00u16)))
+    assert(f16_to_f32_bits(0x0001u16) > 0.0f32)
+}
+
+test "prepare_text and restore_text preserve HTML anchors and newlines" {
+    let src = "Read <a href=\"0\">the docs</a>\r\nand visit <a href=\"1\" />."
+    let prep = prepare_text(src, true)
+    assert(prep.text == "Read <a0>the docs</a0><nl>and visit <u0>.")
+    let restored = restore_text(prep, "阅读 <a0>文档</a0><nl>并访问 <u0>。")
+    assert(restored == "阅读 <a href=\"0\">文档</a>\n并访问 <a href=\"1\" />。")
+}
+
+test "rms_norm matches scalar reference" {
+    let x: Vec<f32> = Vec.filled(64u64, 0.0f32)
+    let w: Vec<f32> = Vec.filled(64u64, 1.0f32)
+    let out: Vec<f32> = Vec.filled(64u64, 0.0f32)
+    for i in 0u64..64u64 {
+        x[i] = (i.to_f32() - 32.0f32) * 0.125f32
+        w[i] = 0.5f32 + i.to_f32() * 0.01f32
+    }
+    rms_norm(x, 0u64, w, 0u64, mut out, 0u64, 1u64, 64u64, 1.0e-6f32)
+    let ss: f32 = 0.0f32
+    for i in 0u64..64u64 { ss += x[i] * x[i] }
+    let inv = 1.0f32 / std.f32.sqrt(ss / 64.0f32 + 1.0e-6f32)
+    for i in 0u64..64u64 {
+        let ref_v = x[i] * inv * w[i]
+        assert(std.f32.abs(out[i] - ref_v) < 1.0e-5f32)
+    }
+}
+
+test "matmul_q4 g=64 matches scalar reference" {
+    let k: u64 = 64u64
+    let n: u64 = 4u64
+    let x: Vec<f32> = Vec.filled(k, 0.0f32)
+    for i in 0u64..k {
+        x[i] = ((i % 7u64).to_f32() - 3.0f32) * 0.25f32
+    }
+    let aq = ActQuant.new(1u64, k, 64u64)
+    quantize_act(x, 1u64, k, 64u64, mut aq)
+
+    let qbytes: Vec<u8> = Vec.filled(n * 32u64, 0u8)
+    let scales: Vec<f32> = [0.1f32, 0.2f32, 0.05f32, 0.15f32]
+    for r in 0u64..n {
+        for blk in 0u64..2u64 {
+            for j in 0u64..16u64 {
+                let lo = ((r * 3u64 + blk * 5u64 + j) % 16u64).to_u8()
+                let hi = ((r * 7u64 + blk * 3u64 + j) % 16u64).to_u8()
+                qbytes[r * 32u64 + blk * 16u64 + j] = lo | (hi << 4u8)
+            }
+        }
+    }
+    let t = Tensor {
+        name: "test_q4",
+        kind: KIND_Q4,
+        group: 64u32,
+        rows: 4u32,
+        cols: 64u32,
+        data_f32: Vec.new(),
+        scales: scales.clone(),
+        qbytes: qbytes.clone(),
+        lut_i8: [0u8; 16],
+    }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    matmul_q4(aq, t, mut out, 0u64)
+    for r in 0u64..n {
+        let ref_s: f32 = 0.0f32
+        for blk in 0u64..2u64 {
+            for j in 0u64..16u64 {
+                let packed = qbytes[r * 32u64 + blk * 16u64 + j]
+                let w_lo = ((packed & 0x0fu8).to_i32() - 7i32).to_f32() * scales[r]
+                let w_hi = ((packed >> 4u8).to_i32() - 7i32).to_f32() * scales[r]
+                ref_s += w_lo * (aq.q[blk * 32u64 + j].to_f32() * aq.sa[0u64])
+                ref_s += w_hi * (aq.q[blk * 32u64 + 16u64 + j].to_f32() * aq.sa[0u64])
+            }
+        }
+        assert(std.f32.abs(out[r] - ref_s) < 1.0e-4f32)
+    }
+}
+
+test "matmul_q2_lut swizzle+sdot matches scalar reference" {
+    let k: u64 = 64u64
+    let n: u64 = 4u64
+    let x: Vec<f32> = Vec.filled(k, 0.0f32)
+    for i in 0u64..k {
+        x[i] = ((i % 9u64).to_f32() - 4.0f32) * 0.2f32
+    }
+    let aq = ActQuant.new(1u64, k, 64u64)
+    quantize_act(x, 1u64, k, 64u64, mut aq)
+
+    let lut_i8: [u8; 16] = [
+        (-127i8).to_u8(), (-42i8).to_u8(), 42u8, 127u8,
+        (-127i8).to_u8(), (-42i8).to_u8(), 42u8, 127u8,
+        (-127i8).to_u8(), (-42i8).to_u8(), 42u8, 127u8,
+        (-127i8).to_u8(), (-42i8).to_u8(), 42u8, 127u8,
+    ]
+    let qbytes: Vec<u8> = Vec.filled(n * 16u64, 0u8)
+    let scales: Vec<f32> = [0.01f32, 0.02f32, 0.015f32, 0.005f32]
+    for r in 0u64..n {
+        for lane in 0u64..16u64 {
+            let c0 = ((r + lane) % 4u64).to_u8()
+            let c1 = ((r + lane + 1u64) % 4u64).to_u8()
+            let c2 = ((r + lane + 2u64) % 4u64).to_u8()
+            let c3 = ((r + lane + 3u64) % 4u64).to_u8()
+            qbytes[r * 16u64 + lane] = c0 | (c1 << 2u8) | (c2 << 4u8) | (c3 << 6u8)
+        }
+    }
+    let t = Tensor {
+        name: "test_q2",
+        kind: KIND_Q2_LUT,
+        group: 64u32,
+        rows: 4u32,
+        cols: 64u32,
+        data_f32: Vec.new(),
+        scales: scales.clone(),
+        qbytes: qbytes.clone(),
+        lut_i8: lut_i8,
+    }
+    let out: Vec<f32> = Vec.filled(n, 0.0f32)
+    matmul_q2_lut(aq, t, mut out, 0u64)
+    for r in 0u64..n {
+        let acc: i32 = 0i32
+        for lane in 0u64..16u64 {
+            let p = qbytes[r * 16u64 + lane]
+            let w0 = lut_i8[(p & 3u8).to_u64()].to_i8().to_i32()
+            let w1 = lut_i8[((p >> 2u8) & 3u8).to_u64()].to_i8().to_i32()
+            let w2 = lut_i8[((p >> 4u8) & 3u8).to_u64()].to_i8().to_i32()
+            let w3 = lut_i8[(p >> 6u8).to_u64()].to_i8().to_i32()
+            acc += w0 * aq.q[lane].to_i32()
+            acc += w1 * aq.q[16u64 + lane].to_i32()
+            acc += w2 * aq.q[32u64 + lane].to_i32()
+            acc += w3 * aq.q[48u64 + lane].to_i32()
+        }
+        let ref_v = acc.to_f32() * (aq.sa[0u64] * scales[r])
+        assert(std.f32.abs(out[r] - ref_v) < 1.0e-5f32)
+    }
+}
+
+test "lm_head_argmax picks exact maximum row" {
+    let k: u64 = 256u64
+    let vocab: u64 = 8u64
+    let x: Vec<f32> = Vec.filled(k, 1.0f32)
+    let aq = ActQuant.new(1u64, k, 64u64)
+    quantize_act(x, 1u64, k, 64u64, mut aq)
+    let qbytes: Vec<u8> = Vec.filled(vocab * 128u64, 0x77u8) // all zeros (7 - 7 = 0)
+    let scales: Vec<f32> = Vec.filled(vocab * 4u64, 1.0f32)
+    // Make row 5 all +8 (nibble 15 = 0xff)
+    for i in 0u64..128u64 {
+        qbytes[5u64 * 128u64 + i] = 0xffu8
+    }
+    let head = Tensor {
+        name: "head",
+        kind: KIND_Q4,
+        group: 64u32,
+        rows: 8u32,
+        cols: 256u32,
+        data_f32: Vec.new(),
+        scales: scales,
+        qbytes: qbytes,
+        lut_i8: [0u8; 16],
+    }
+    assert(lm_head_argmax(aq, head) == 5u32)
+}

@@ -1,0 +1,206 @@
+/// Zero-`unsafe`, freestanding C ABI exports for TinyTranslate in Blood (`wasm32-unknown-unknown --emit cdylib`).
+/// Uses `std.hot` generation-tagged handles so there are zero mutable globals and zero host imports.
+namespace tinytranslate
+
+priv fn write_err(mut err: [u8], msg: str) {
+    let cap = err.len()
+    if cap == 0u64 { return }
+    let n = if msg.len() < cap - 1u64 { msg.len() } else { cap - 1u64 }
+    for i in 0u64..n {
+        err[i] = msg.byte(i)
+    }
+    err[n] = 0u8
+}
+
+priv fn bytes_to_str(b: [u8]) -> str {
+    let v: Vec<u8> = Vec.filled(b.len(), 0u8)
+    for i in 0u64..b.len() {
+        v[i] = b[i]
+    }
+    std.Vec.into_str_lossy(move v)
+}
+
+@export("tinytranslate_core_load")
+pub fn abi_core_load(data: [u8], mut err: [u8]) -> u64 {
+    let core = SharedCore.from_bytes(data) catch {
+        ParseError { message } => {
+            write_err(mut err, message)
+            return 0u64
+        }
+    }
+    match std.hot.try_box_new(move core) {
+        .Ok(h) => h,
+        .Err(_) => {
+            write_err(mut err, "Failed to store SharedCore handle")
+            0u64
+        }
+    }
+}
+
+@export("tinytranslate_core_free")
+pub fn abi_core_free(core_h: u64) {
+    if core_h != 0u64 {
+        let _ = std.hot.try_box_drop<SharedCore>(core_h)
+    }
+}
+
+@export("tinytranslate_load")
+pub fn abi_load(
+    core_h: u64,
+    src_lang: [u8],
+    enc: [u8],
+    tgt_lang: [u8],
+    dec: [u8],
+    mut err: [u8],
+) -> u64 {
+    if core_h == 0u64 {
+        write_err(mut err, "Null core handle")
+        return 0u64
+    }
+    let res_opt = std.hot.try_with_box(core_h, { core: SharedCore =>
+        let r: Result<Translator, ParseError> = try {
+            Result.Ok(Translator.from_shared_and_bytes(core, src_lang, enc, tgt_lang, dec)?)
+        } catch {
+            e => Result.Err(e)
+        }
+        r
+    })
+    match res_opt {
+        .None => {
+            write_err(mut err, "Invalid core handle")
+            0u64
+        }
+        .Some(res) => match res {
+            .Err(e) => {
+                write_err(mut err, e.message)
+                0u64
+            }
+            .Ok(tr) => match std.hot.try_box_new(move tr) {
+                .Ok(h) => h,
+                .Err(_) => {
+                    write_err(mut err, "Failed to store Translator handle")
+                    0u64
+                }
+            }
+        }
+    }
+}
+
+@export("tinytranslate_free")
+pub fn abi_free(tr_h: u64) {
+    if tr_h != 0u64 {
+        let _ = std.hot.try_box_drop<Translator>(tr_h)
+    }
+}
+
+@export("tinytranslate_stream_new")
+pub fn abi_stream_new(tr_h: u64, text: [u8], is_html: i32, _beam: u32, ctrl_mask: u32) -> u64 {
+    if tr_h == 0u64 { return 0u64 }
+    let s_text = bytes_to_str(text)
+    let created = std.hot.try_with_box(tr_h, { tr: Translator =>
+        StreamSession.new_with_translator(tr, tr_h, s_text, is_html != 0, ctrl_mask)
+    })
+    match created {
+        .None => 0u64,
+        .Some(session) => match std.hot.try_box_new(move session) {
+            .Ok(h) => h,
+            .Err(_) => 0u64,
+        }
+    }
+}
+
+@export("tinytranslate_stream_step_n")
+pub fn abi_stream_step_n(s_h: u64, max_steps: u32) -> i32 {
+    if s_h == 0u64 { return -1 }
+    let out = std.hot.try_with_box_mut(s_h, { mut s: StreamSession =>
+        let r = std.hot.try_with_box(s.tr_handle, { tr: Translator =>
+            s.advance_n(tr, max_steps)
+        })
+        match r {
+            .Some(v) => v,
+            .None => -1,
+        }
+    })
+    match out {
+        .Some(v) => v,
+        .None => -1,
+    }
+}
+
+@export("tinytranslate_stream_result_len")
+pub fn abi_stream_result_len(s_h: u64) -> u32 {
+    if s_h == 0u64 { return 0u32 }
+    let out = std.hot.try_with_box(s_h, { s: StreamSession =>
+        let r = std.hot.try_with_box(s.tr_handle, { tr: Translator =>
+            s.current_text(tr).len().to_u32()
+        })
+        match r {
+            .Some(v) => v,
+            .None => 0u32,
+        }
+    })
+    match out {
+        .Some(v) => v,
+        .None => 0u32,
+    }
+}
+
+@export("tinytranslate_stream_result_copy")
+pub fn abi_stream_result_copy(s_h: u64, mut dst: [u8]) -> u32 {
+    if s_h == 0u64 { return 0u32 }
+    let out = std.hot.try_with_box(s_h, { s: StreamSession =>
+        let r = std.hot.try_with_box(s.tr_handle, { tr: Translator =>
+            let txt = s.current_text(tr)
+            let n = if txt.len() < dst.len() { txt.len() } else { dst.len() }
+            for i in 0u64..n {
+                dst[i] = txt.byte(i)
+            }
+            n.to_u32()
+        })
+        match r {
+            .Some(v) => v,
+            .None => 0u32,
+        }
+    })
+    match out {
+        .Some(v) => v,
+        .None => 0u32,
+    }
+}
+
+@export("tinytranslate_stream_tokens")
+pub fn abi_stream_tokens(s_h: u64) -> u32 {
+    if s_h == 0u64 { return 0u32 }
+    let out = std.hot.try_with_box(s_h, { s: StreamSession => s.total_tokens.to_u32() })
+    match out {
+        .Some(v) => v,
+        .None => 0u32,
+    }
+}
+
+@export("tinytranslate_stream_free")
+pub fn abi_stream_free(s_h: u64) {
+    if s_h != 0u64 {
+        let _ = std.hot.try_box_drop<StreamSession>(s_h)
+    }
+}
+
+/// Keep-alive anchor for cdylib linking so Blood retains every `@export`.
+@export("tinytranslate_root")
+pub fn root(flag: u32) -> u32 {
+    if flag == 0x5454_4232 {
+        let empty: [u8; 1] = [0u8]
+        let err: [u8; 16] = [0u8; 16]
+        let c = abi_core_load(empty, mut err)
+        let t = abi_load(c, empty, empty, empty, empty, mut err)
+        let s = abi_stream_new(t, empty, 0, 1, 0u32)
+        let _ = abi_stream_step_n(s, 1u32)
+        let _ = abi_stream_result_len(s)
+        let _ = abi_stream_result_copy(s, mut err)
+        let _ = abi_stream_tokens(s)
+        abi_stream_free(s)
+        abi_free(t)
+        abi_core_free(c)
+    }
+    0x5454_4232
+}

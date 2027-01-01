@@ -100,3 +100,7 @@ mise exec -- pnpm exec node scripts/language-v3/train-lexicon.mjs --compact
 单段内区分长短文本，只有上下文充足时才剥离推断输入中的括注。短句用词级证据和语种分差。长句沿用 v2 的 12,288 字节词表，结合正文覆盖、字形置信和引文格式区分强判定、弱匹配、未知。遇到明确 DOM 槽则独立选择原文区间。只有缺少边界时才推断字系、句终和换行切分。总权重 258,274 字节。
 
 开放数据各组漏译、同语多送、范围外分别为界面 25/44/21，正文 3/12/2，百科 4/13/5，未见语言 11/0/56，DOM 13/52/0。去掉 DOM 边界后为 675/1,315/0。v1 开发集整例正确 30,200/30,320，含全部 320 条固定回归。本次组合未达到上线标准，继续只在开放分区优化。
+
+## 低置信度校准训练集
+
+基础模型固定在 `4b01546`。额外使用 Debian 发行包中 [Audacity](https://deb.debian.org/debian/pool/main/a/audacity/)、[Blender](https://deb.debian.org/debian/pool/main/b/blender/)、[Ardour](https://deb.debian.org/debian/pool/main/a/ardour/) 的 GNU gettext 消息，仅用于第二阶段训练。使用各项目本地化贡献者的原文及译文，不安装包。运行 `agent-python -B scripts/language-v3/calibration.py --fetch` 和上述语料测试。与所有已有分区按原文组排重后保留 33,967 组、274,426 条。基础分类器、通用词频和领域词表不使用这个分区。

@@ -1,0 +1,14 @@
+{
+  "audacity.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/a/audacity/audacity-data_3.7.3+dfsg-1_all.deb",
+    "sha256": "2cc2a6bb79e364cc8122b3c1495eb3e8c8de0813fc6a77982fb2cbd615a1cf34"
+  },
+  "blender.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/b/blender/blender-data_4.3.2+dfsg-2_all.deb",
+    "sha256": "ab95b1d6f75a7e9e38d251e8720c13a5d45be264ca90d0dfb4658374f6a5d137"
+  },
+  "ardour.deb": {
+    "url": "https://deb.debian.org/debian/pool/main/a/ardour/ardour-data_8.12.0+ds-1_all.deb",
+    "sha256": "b7b7c19d1fee95b55eb30b5239bd02ed72fd0d3875f01086904949705af21b43"
+  }
+}

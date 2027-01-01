@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "temperature": {
+    "latin": 1.1366,
+    "cyrillic": 0.6503,
+    "han": 0.7269
+  },
+  "latin": {
+    "minProbSkip": 0.55,
+    "shortGapTarget": 3,
+    "shortGapSource": 1.5,
+    "longGapTarget": 0,
+    "longGapSource": 0,
+    "refLen": 8,
+    "longMinLen": 60,
+    "maxChars": 160,
+    "localBonus": 0.15,
+    "pageBonus": 0.08,
+    "maxEvidenceWeight": 0.45,
+    "maxEvidenceMinGap": 1.6,
+    "maxEvidenceMaxCap": 6,
+    "maxEvidenceMinWords": 4,
+    "openMinGap": 0.25,
+    "openMinGapOther": 0.35,
+    "vocabMinSum": 1.38,
+    "vocabMinGrams": 0.86,
+    "vocabMinWords": 0.44,
+    "vocabMinFrequent": 0.12,
+    "vocabPossibleSum": 1.15,
+    "vocabPossibleGap": 0.2
+  },
+  "cyrillic": {
+    "minProbSkip": 0.55,
+    "shortGapTarget": 0.4,
+    "shortGapSource": 0.4,
+    "longGapTarget": 0,
+    "longGapSource": 0,
+    "refLen": 8,
+    "longMinLen": 60,
+    "maxChars": 160,
+    "localBonus": 0.15,
+    "pageBonus": 0.08,
+    "uniqueBonus": 1.4,
+    "uniqueCap": 3,
+    "openMinGap": 0.45,
+    "vocabMinSum": 0.98,
+    "vocabMinGrams": 0.76,
+    "vocabMinWords": 0.12,
+    "vocabStrongRuGrams": 0.7,
+    "vocabPossibleGrams": 0.6
+  },
+  "han": {
+    "minProbSkip": 0.85,
+    "shortGapTarget": 2,
+    "shortGapSource": 1.1,
+    "longGapTarget": 0,
+    "longGapSource": 0,
+    "refLen": 4,
+    "longMinLen": 40,
+    "localBonus": 0.15,
+    "pageBonus": 0.08,
+    "cjkLatinWeight": 3,
+    "classicalMinHan": 20
+  },
+  "foreign": {
+    "scriptRatio": 0.1,
+    "shortMaxLetters": 20,
+    "latinRatio": 0.02,
+    "latinMinCount": 2,
+    "cyrMaxExtra": 1,
+    "cyrHomoglyphCheck": true
+  }
+}

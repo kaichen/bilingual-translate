@@ -75,6 +75,19 @@ CI 只运行自拟小样本，含 happy-dom 和真实 DOM 抓取函数。完整�
 
 单语额外测得六种配置语言加 other 的识别正确数为 7,766 / 10,000，其中 820 条输出未知。混排中当前整段只能全部放行或全部跳过，单纯提高语种分类正确率无法恢复同段的相反动作。开发集是定向构造的压力测试，不能据此推算线上漏译比例。
 
+## 5. 统计与神经分类器对照
+
+先准备语料，再用 Python 3.12 和 NumPy 2.5.5 在本地重训。开发评分各自从仓库根目录加载权重。两者复用同一切分代码，分别对每个有字母的片段执行分类，原文语言范围由代码判定。
+
+```sh
+agent-python -B scripts/language/search/train.py
+agent-python -B scripts/language/search/train_nn.py
+mise exec -- pnpm --silent run language scripts/language/search/code.mjs code
+mise exec -- pnpm --silent run language scripts/language/search/nn.mjs nn
+```
+
+首轮统计表使用 30 万条样本，2/3 字符组合散列到 4,096 桶。首轮 NN 分语种最多抽取 6,000 条，合计 64,000 条，训练 1,024 → 24 → 11 的 tanh 网络。初始对照同时改变了容量和训练量，不单独归因于网络结构。两套权重在同机独立重训时逐字节一致。详细轮次见 [搜索记录](search/SEARCH.md)。
+
 ## 限制
 
 来源语言是语料标注，未逐条人工复标。能够隔离下载分片中的翻译连通组和规范化重合，不能保证不同来源的语义近似改写完全隔离。跨来源测试是界面文本和合成网页片段，需与真实浏览器行为分开解释。
